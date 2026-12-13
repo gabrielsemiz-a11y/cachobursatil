@@ -53,11 +53,11 @@ interface PortfolioDao {
         fechaVencimiento: String,
         montoFinal: Double,
         nowIso: String
-    ): Result<Long> {
-        if (capital <= 0.0) return Result.failure(IllegalArgumentException("El capital debe ser mayor a cero"))
+    ): Long {
+        if (capital <= 0.0) throw IllegalArgumentException("El capital debe ser mayor a cero")
         val current = getBalance(portfolioId, moneda)?.disponible ?: 0.0
         if (current < capital) {
-            return Result.failure(IllegalStateException("Saldo insuficiente en $moneda"))
+            throw IllegalStateException("Saldo insuficiente en $moneda")
         }
         upsertBalance(
             PortfolioBalanceEntity(
@@ -80,19 +80,19 @@ interface PortfolioDao {
                 estado = "ACTIVA"
             )
         )
-        return Result.success(id)
+        return id
     }
 
     @Transaction
-    suspend fun liquidarCaucionAtomic(caucionId: Long, nowIso: String): Result<Double> {
+    suspend fun liquidarCaucionAtomic(caucionId: Long, nowIso: String): Double {
         val caucion = getCaucionById(caucionId)
-            ?: return Result.failure(IllegalArgumentException("Caución no encontrada"))
+            ?: throw IllegalArgumentException("Caución no encontrada")
         if (caucion.estado != "ACTIVA") {
-            return Result.failure(IllegalStateException("La caución ya fue liquidada"))
+            throw IllegalStateException("La caución ya fue liquidada")
         }
         val updated = markCaucionLiquidada(caucionId)
         if (updated == 0) {
-            return Result.failure(IllegalStateException("No se pudo liquidar la caución"))
+            throw IllegalStateException("No se pudo liquidar la caución")
         }
         val current = getBalance(caucion.portfolioId, caucion.moneda)?.disponible ?: 0.0
         upsertBalance(
@@ -103,7 +103,7 @@ interface PortfolioDao {
                 actualizadoEn = nowIso
             )
         )
-        return Result.success(caucion.montoFinal)
+        return caucion.montoFinal
     }
 }
 

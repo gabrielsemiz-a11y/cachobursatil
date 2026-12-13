@@ -135,31 +135,33 @@ class MainViewModel(
         viewModelScope.launch {
             val start = LocalDate.now()
             val est = CaucionCalculator.estimate(capital = capital, tna = tna, dias = dias, startDate = start)
-            val result = portfolioDao.createCaucionAtomic(
-                portfolioId = _selectedPortfolioId.value,
-                moneda = moneda,
-                capital = est.capital,
-                tna = est.tna,
-                plazoDias = est.dias,
-                fechaInicio = start.toString(),
-                fechaVencimiento = est.fechaVencimiento.toString(),
-                montoFinal = est.montoFinal,
-                nowIso = Instant.now().toString()
-            )
-            _toastMessage.value = result.fold(
-                onSuccess = { "Caución cargada a ${est.dias}d (${String.format("%.1f", est.tna)}% TNA)" },
-                onFailure = { it.message ?: "No se pudo cargar la caución" }
-            )
+            _toastMessage.value = try {
+                portfolioDao.createCaucionAtomic(
+                    portfolioId = _selectedPortfolioId.value,
+                    moneda = moneda,
+                    capital = est.capital,
+                    tna = est.tna,
+                    plazoDias = est.dias,
+                    fechaInicio = start.toString(),
+                    fechaVencimiento = est.fechaVencimiento.toString(),
+                    montoFinal = est.montoFinal,
+                    nowIso = Instant.now().toString()
+                )
+                "Caución cargada a ${est.dias}d (${String.format("%.1f", est.tna)}% TNA)"
+            } catch (error: Exception) {
+                error.message ?: "No se pudo cargar la caución"
+            }
         }
     }
 
     fun liquidarCaucion(caucionId: Long) {
         viewModelScope.launch {
-            val result = portfolioDao.liquidarCaucionAtomic(caucionId, Instant.now().toString())
-            _toastMessage.value = result.fold(
-                onSuccess = { amount -> "Caución liquidada: +$${String.format("%,.0f", amount)}" },
-                onFailure = { it.message ?: "Error al liquidar caución" }
-            )
+            _toastMessage.value = try {
+                val amount = portfolioDao.liquidarCaucionAtomic(caucionId, Instant.now().toString())
+                "Caución liquidada: +$${String.format("%,.0f", amount)}"
+            } catch (error: Exception) {
+                error.message ?: "Error al liquidar caución"
+            }
         }
     }
 
