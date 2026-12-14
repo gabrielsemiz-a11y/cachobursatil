@@ -22,8 +22,6 @@ class ConnectionTester(
         .build()
 ) {
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
-    private val cloudSemaphore = Semaphore(3)
-
     suspend fun testData912(): ConnectionCheckResult = withContext(Dispatchers.IO) {
         timedCheck("Mercado (Data912)") {
             val req = Request.Builder().url("https://data912.com/live/arg_cedears").build()

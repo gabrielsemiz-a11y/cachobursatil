@@ -5,6 +5,8 @@ import com.cachobursatil.android.data.security.EvaluationCriteriaConfig
 import com.cachobursatil.android.domain.engine.TechnicalSnapshot
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
