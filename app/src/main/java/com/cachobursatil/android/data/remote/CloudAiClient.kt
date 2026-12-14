@@ -254,7 +254,7 @@ class CloudAiClient(
         val msg = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
             ?.get("message")?.jsonObject
         val content = msg?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
-        return content.replace(Regex("<think>[\s\S]*?</think>"), "").trim()
+        return content.replace(Regex("""<think>[\s\S]*?</think>"""), "").trim()
     }
 
     private fun parseVerdict(ticker: String, rawText: String, modo: String): AssetAnalysisVerdict? {
