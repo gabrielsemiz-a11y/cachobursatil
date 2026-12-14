@@ -19,7 +19,6 @@ class CaucionCalculatorTest {
 
     @Test
     fun nextBusinessDaySpanHandlesRegularWeekend() {
-        // Viernes 11 de diciembre de 2026 -> proximo habil lunes 14 (3 dias)
         val friday = LocalDate.of(2026, 12, 11)
         val (days, nextDay) = CaucionCalculator.nextBusinessDaySpan(friday)
         assertEquals(3, days)
@@ -28,7 +27,6 @@ class CaucionCalculatorTest {
 
     @Test
     fun nextBusinessDaySpanHandlesLongWeekendWithHoliday() {
-        // Viernes 11 de diciembre con lunes 14 feriado puente -> martes 15 (4 dias)
         val friday = LocalDate.of(2026, 12, 11)
         val extra = setOf(LocalDate.of(2026, 12, 14))
         val (days, nextDay) = CaucionCalculator.nextBusinessDaySpan(friday, extra)

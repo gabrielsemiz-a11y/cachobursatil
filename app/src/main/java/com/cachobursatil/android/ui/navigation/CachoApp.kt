@@ -59,7 +59,9 @@ fun CachoApp(viewModel: MainViewModel) {
     val balances by viewModel.balances.collectAsStateWithLifecycle()
     val positions by viewModel.positions.collectAsStateWithLifecycle()
     val cauciones by viewModel.cauciones.collectAsStateWithLifecycle()
+    val alerts by viewModel.alerts.collectAsStateWithLifecycle()
     val marketState by viewModel.marketState.collectAsStateWithLifecycle()
+    val analysisState by viewModel.analysisState.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val connectionResults by viewModel.connectionResults.collectAsStateWithLifecycle()
     val isTesting by viewModel.isTestingConnections.collectAsStateWithLifecycle()
@@ -135,12 +137,23 @@ fun CachoApp(viewModel: MainViewModel) {
                 when (currentTab) {
                     MainTab.MERCADO -> MercadoScreen(
                         state = marketState,
+                        alerts = alerts,
                         availableArs = availableArs,
+                        onSelectSubTab = viewModel::selectMarketSubTab,
                         onSelectCategory = viewModel::selectCategory,
                         onSearchChange = viewModel::updateSearchQuery,
                         onRefresh = { viewModel.refreshMarket(onlyQuotes = false) },
+                        onRefreshRanking = viewModel::refreshRankingAndRadar,
                         onQuickCaucion = { cap, tna, dias ->
                             viewModel.createCaucion(cap, tna, dias, "ARS")
+                        },
+                        onSaveAlert = { tk, obj, nota ->
+                            viewModel.savePriceAlert(tk, obj, "CEDEAR", "ARS", nota)
+                        },
+                        onDeleteAlert = viewModel::deletePriceAlert,
+                        onOpenAnalysis = { tk ->
+                            currentTab = MainTab.ANALISIS
+                            viewModel.analyzeTicker(tk)
                         }
                     )
 
@@ -154,6 +167,8 @@ fun CachoApp(viewModel: MainViewModel) {
                         onSelectPortfolio = viewModel::selectPortfolio,
                         onCreatePortfolio = viewModel::createPortfolio,
                         onUpdateBalances = viewModel::updateBalances,
+                        onExecuteTrade = viewModel::executeTrade,
+                        onExportCsv = viewModel::buildPortfolioCsv,
                         onLiquidarCaucion = viewModel::liquidarCaucion
                     )
 
@@ -164,7 +179,17 @@ fun CachoApp(viewModel: MainViewModel) {
                         onUpdateDepth = viewModel::updateDepth
                     )
 
-                    MainTab.ANALISIS -> AnalisisScreen()
+                    MainTab.ANALISIS -> AnalisisScreen(
+                        state = analysisState,
+                        depth = settings.analysisDepth,
+                        onTickerChange = viewModel::updateAnalysisTicker,
+                        onUpdateDepth = viewModel::updateDepth,
+                        onRunAnalysis = { viewModel.analyzeTicker() },
+                        onCancelAnalysis = viewModel::cancelAnalysis,
+                        onSaveSupportAlert = { tk, sop ->
+                            viewModel.savePriceAlert(tk, sop, "CEDEAR", "USD", "Soporte 20d")
+                        }
+                    )
                 }
             }
         }

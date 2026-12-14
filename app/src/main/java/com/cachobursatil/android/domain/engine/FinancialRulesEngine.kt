@@ -13,8 +13,8 @@ data class NormalizedBondPair(
 data class LegendVote(
     val nombre: String,
     val estilo: String,
-    val senal: Int,       // +1 a favor, 0 a la espera, -1 en contra
-    val confianza: Double // 0.0 a 1.0
+    val senal: Int,
+    val confianza: Double
 )
 
 data class CommitteeConsensus(
@@ -29,16 +29,13 @@ data class PrivatePositionForCloud(
     val ticker: String,
     val tipoActivo: String,
     val pesoCarteraPct: Double,
-    val variacionPct: Double?, // null para renta fija (sin P&L % engañoso)
+    val variacionPct: Double?,
     val tirPct: Double?,
     val paridadPct: Double?
 )
 
 object FinancialRulesEngine {
 
-    /**
-     * Normaliza pares de precios en renta fija (1 VN vs 100 VN) para evitar distorsiones 100x.
-     */
     fun normalizeFixedIncomePair(precioPromedio: Double, ultimoPrecio: Double): NormalizedBondPair {
         if (precioPromedio <= 0.0 || ultimoPrecio <= 0.0) {
             return NormalizedBondPair(precioPromedio, ultimoPrecio, false)
@@ -52,17 +49,10 @@ object FinancialRulesEngine {
         return NormalizedBondPair(precioPromedio, ultimoPrecio, false)
     }
 
-    /**
-     * Regla Dumrauf / IAMC: alerta cuando una Obligacion Negociable supera 104% de paridad.
-     */
     fun isOnParityOverheated(paridadPct: Double?): Boolean {
         return paridadPct != null && paridadPct > 104.0
     }
 
-    /**
-     * Formula exacta del Portfolio Manager para el Comite de 13 Leyendas:
-     * sum(senal * confianza) / sum(confianza)
-     */
     fun computeCommitteeConsensus(votes: List<LegendVote>): CommitteeConsensus {
         if (votes.isEmpty()) {
             return CommitteeConsensus(0.0, "A LA ESPERA", 0, 0, 0)
@@ -84,9 +74,6 @@ object FinancialRulesEngine {
         )
     }
 
-    /**
-     * Risk Manager deterministico: impone tope maximo de % de cartera segun volatilidad anualizada y calidad.
-     */
     fun computeRiskManagerMaxPositionPct(
         annualizedVolatilityPct: Double,
         buffettScoreOrNull: Int?
@@ -98,7 +85,7 @@ object FinancialRulesEngine {
             else -> 20.0
         }
         val qualityBonus = when {
-            buffettScoreOrNull == null -> 0.0 // ETF Core N/A mantiene su base
+            buffettScoreOrNull == null -> 0.0
             buffettScoreOrNull >= 4 -> 3.0
             buffettScoreOrNull <= 2 -> -3.0
             else -> 0.0
@@ -106,12 +93,8 @@ object FinancialRulesEngine {
         return (baseCap + qualityBonus).coerceIn(2.0, 25.0)
     }
 
-    /**
-     * Privacidad por diseno: convierte posiciones reales a porcentajes relativos
-     * sin incluir nunca montos en ARS/USD ni cantidad de nominales.
-     */
     fun sanitizePortfolioForCloud(
-        rawPositions: List<Triple<String, String, Double>>, // ticker, tipoActivo, valorArs
+        rawPositions: List<Triple<String, String, Double>>,
         totalPortfolioArs: Double
     ): List<PrivatePositionForCloud> {
         if (totalPortfolioArs <= 0.0) return emptyList()

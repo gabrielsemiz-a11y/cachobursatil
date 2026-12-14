@@ -24,6 +24,7 @@ import java.time.Instant
 abstract class CachoDatabase : RoomDatabase() {
     abstract fun portfolioDao(): PortfolioDao
     abstract fun alertsDao(): AlertsDao
+    abstract fun customCatalogDao(): CustomCatalogDao
 
     suspend fun ensureDefaultPortfolio() {
         val dao = portfolioDao()

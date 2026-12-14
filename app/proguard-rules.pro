@@ -1,4 +1,3 @@
-# Reglas basicas para Kotlinx Serialization y OkHttp
 -keepattributes *Annotation*, InnerClasses
 -dontnote kotlinx.serialization.AnnotationsKt
 -keepclassmembers class kotlinx.serialization.json.** {

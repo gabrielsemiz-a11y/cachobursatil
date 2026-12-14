@@ -89,13 +89,15 @@ enum class TechnicalGaugeSignal(
     VENDER("Vender", 234f, Color(0xFFF97316)),
     MANTENER("Mantener", 270f, TextSecondary),
     COMPRA("Compra", 306f, Color(0xFF34D399)),
-    COMPRA_FUERTE("Compra fuerte", 342f, EmeraldPositive)
+    COMPRA_FUERTE("Compra fuerte", 342f, EmeraldPositive);
+
+    companion object {
+        fun fromCode(code: String): TechnicalGaugeSignal {
+            return entries.firstOrNull { it.name == code } ?: MANTENER
+        }
+    }
 }
 
-/**
- * Velocimetro tecnico estilo TradingView en Compose nativo:
- * 5 tramos (Venta fuerte, Vender, Mantener, Compra, Compra fuerte) + aguja.
- */
 @Composable
 fun TradingViewGauge(
     signal: TechnicalGaugeSignal,

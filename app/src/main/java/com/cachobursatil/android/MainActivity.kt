@@ -22,6 +22,8 @@ class MainActivity : ComponentActivity() {
                         database = app.database,
                         securePrefs = app.securePrefs,
                         marketApiClient = app.marketApiClient,
+                        yahooFinanceClient = app.yahooFinanceClient,
+                        cloudAiClient = app.cloudAiClient,
                         connectionTester = app.connectionTester
                     )
                 )

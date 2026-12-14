@@ -27,7 +27,7 @@ class MarketApiClient(
     private fun getString(url: String): String {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "CachoBursatilAndroid/1.0")
+            .header("User-Agent", "CachoBursatilAndroid/2.0")
             .build()
         client.newCall(req).execute().use { res ->
             if (!res.isSuccessful) {
@@ -76,7 +76,7 @@ class MarketApiClient(
                 )
             }
         } catch (_: Exception) {
-            // Cae al respaldo manual editable
+            // Fallback manual
         }
 
         CaucionCurveSnapshot(

@@ -46,7 +46,7 @@ fun AjustesScreen(
     settings: AppSettingsSnapshot,
     connectionResults: List<ConnectionCheckResult>,
     isTesting: Boolean,
-    onSaveMarketParams: (caucionTna: Double, inflacionCer: Double) -> Unit,
+    onSaveMarketParams: (caucionTna: Double, inflacionCer: Double, feePct: Double) -> Unit,
     onSavePrivacy: (percentagesOnly: Boolean, denyCollection: Boolean, localOnly: Boolean) -> Unit,
     onSaveAdvanced: (
         groqKey: String?,
@@ -62,6 +62,7 @@ fun AjustesScreen(
 ) {
     var tnaText by remember(settings.caucionTnaManual) { mutableStateOf(settings.caucionTnaManual.toString()) }
     var cerText by remember(settings.inflacionMensualCer) { mutableStateOf(settings.inflacionMensualCer.toString()) }
+    var feeText by remember(settings.simFeePct) { mutableStateOf(settings.simFeePct.toString()) }
 
     var showAdvanced by remember { mutableStateOf(false) }
     var groqKeyInput by remember { mutableStateOf("") }
@@ -108,11 +109,20 @@ fun AjustesScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(
+                        value = feeText,
+                        onValueChange = { feeText = it },
+                        label = { Text("Arancel de operación (%)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Button(
                         onClick = {
                             onSaveMarketParams(
                                 tnaText.toDoubleOrNull() ?: settings.caucionTnaManual,
-                                cerText.toDoubleOrNull() ?: settings.inflacionMensualCer
+                                cerText.toDoubleOrNull() ?: settings.inflacionMensualCer,
+                                feeText.toDoubleOrNull() ?: settings.simFeePct
                             )
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldPositive),
@@ -154,7 +164,7 @@ fun AjustesScreen(
                     )
                     SwitchRow(
                         title = "Modo Privacidad Máxima (Solo Local)",
-                        subtitle = "Desactiva consultas en la nube y usa únicamente modelo local.",
+                        subtitle = "Desactiva consultas en la nube y usa únicamente cálculo local.",
                         checked = settings.localOnlyMode,
                         onCheckedChange = {
                             onSavePrivacy(settings.privacyPercentagesOnly, settings.openRouterDenyDataCollection, it)

@@ -47,6 +47,16 @@ data class CaucionCurveSnapshot(
     }
 }
 
+data class RankingOpportunityItem(
+    val ticker: String,
+    val priceArs: Double,
+    val monthlyReturnPct: Double,
+    val rsi14: Double?,
+    val soporte20dArs: Double?,
+    val enZonaSoporte: Boolean,
+    val megatendencia: String
+)
+
 @Serializable
 data class Data912RawItem(
     val symbol: String? = null,

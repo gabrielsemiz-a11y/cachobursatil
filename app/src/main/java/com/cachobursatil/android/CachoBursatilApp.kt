@@ -2,8 +2,10 @@ package com.cachobursatil.android
 
 import android.app.Application
 import com.cachobursatil.android.data.local.CachoDatabase
+import com.cachobursatil.android.data.remote.CloudAiClient
 import com.cachobursatil.android.data.remote.ConnectionTester
 import com.cachobursatil.android.data.remote.MarketApiClient
+import com.cachobursatil.android.data.remote.YahooFinanceClient
 import com.cachobursatil.android.data.security.SecurePrefsStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +24,12 @@ class CachoBursatilApp : Application() {
     lateinit var marketApiClient: MarketApiClient
         private set
 
+    lateinit var yahooFinanceClient: YahooFinanceClient
+        private set
+
+    lateinit var cloudAiClient: CloudAiClient
+        private set
+
     lateinit var connectionTester: ConnectionTester
         private set
 
@@ -30,6 +38,8 @@ class CachoBursatilApp : Application() {
         securePrefs = SecurePrefsStore(this)
         database = CachoDatabase.getInstance(this)
         marketApiClient = MarketApiClient()
+        yahooFinanceClient = YahooFinanceClient()
+        cloudAiClient = CloudAiClient()
         connectionTester = ConnectionTester()
 
         applicationScope.launch {

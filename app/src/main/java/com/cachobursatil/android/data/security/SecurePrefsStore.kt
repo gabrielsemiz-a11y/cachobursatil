@@ -5,10 +5,10 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
-enum class AnalysisDepth(val label: String) {
-    RAPIDO("Rápido"),
-    EQUILIBRADO("Equilibrado"),
-    PROFUNDO("Profundo")
+enum class AnalysisDepth(val label: String, val maxTokens: Int) {
+    RAPIDO("Rápido", 450),
+    EQUILIBRADO("Equilibrado", 900),
+    PROFUNDO("Profundo", 1600)
 }
 
 data class EvaluationCriteriaConfig(
@@ -23,6 +23,7 @@ data class EvaluationCriteriaConfig(
 data class AppSettingsSnapshot(
     val caucionTnaManual: Double = 24.0,
     val inflacionMensualCer: Double = 2.5,
+    val simFeePct: Double = 0.6,
     val defaultTcMep: Double = 1200.0,
     val privacyPercentagesOnly: Boolean = true,
     val openRouterDenyDataCollection: Boolean = true,
@@ -74,6 +75,7 @@ class SecurePrefsStore(context: Context) {
         return AppSettingsSnapshot(
             caucionTnaManual = prefs.getString(KEY_CAUCION_TNA, "24.0")?.toDoubleOrNull() ?: 24.0,
             inflacionMensualCer = prefs.getString(KEY_CER_PCT, "2.5")?.toDoubleOrNull() ?: 2.5,
+            simFeePct = prefs.getString(KEY_SIM_FEE, "0.6")?.toDoubleOrNull() ?: 0.6,
             defaultTcMep = prefs.getString(KEY_DEFAULT_MEP, "1200.0")?.toDoubleOrNull() ?: 1200.0,
             privacyPercentagesOnly = prefs.getBoolean(KEY_PRIVACY_PCT_ONLY, true),
             openRouterDenyDataCollection = prefs.getBoolean(KEY_OR_DENY_COLLECTION, true),
@@ -126,14 +128,11 @@ class SecurePrefsStore(context: Context) {
         }.apply()
     }
 
-    fun clearApiKey(keyName: String) {
-        prefs.edit().remove(keyName).apply()
-    }
-
-    fun saveMarketParams(caucionTna: Double, inflacionCer: Double) {
+    fun saveMarketParams(caucionTna: Double, inflacionCer: Double, feePct: Double = 0.6) {
         prefs.edit()
             .putString(KEY_CAUCION_TNA, caucionTna.coerceIn(0.0, 300.0).toString())
             .putString(KEY_CER_PCT, inflacionCer.coerceIn(0.0, 50.0).toString())
+            .putString(KEY_SIM_FEE, feePct.coerceIn(0.0, 5.0).toString())
             .apply()
     }
 
@@ -187,6 +186,7 @@ class SecurePrefsStore(context: Context) {
 
         private const val KEY_CAUCION_TNA = "caucion_tna_manual"
         private const val KEY_CER_PCT = "inflacion_mensual_cer"
+        private const val KEY_SIM_FEE = "sim_fee_pct"
         private const val KEY_DEFAULT_MEP = "default_tc_mep"
         private const val KEY_PRIVACY_PCT_ONLY = "privacy_pct_only"
         private const val KEY_OR_DENY_COLLECTION = "openrouter_deny_collection"

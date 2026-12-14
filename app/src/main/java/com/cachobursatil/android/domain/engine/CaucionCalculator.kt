@@ -14,17 +14,16 @@ data class CaucionEstimate(
 )
 
 object CaucionCalculator {
-    // Feriados nacionales inamovibles/estandar de Argentina (mes, dia)
     private val fixedArHolidays = setOf(
-        1 to 1,    // Ano Nuevo
-        3 to 24,   // Memoria por la Verdad y la Justicia
-        4 to 2,    // Malvinas
-        5 to 1,    // Dia del Trabajador
-        5 to 25,   // Revolucion de Mayo
-        6 to 20,   // Belgrano
-        7 to 9,    // Independencia
-        12 to 8,   // Inmaculada Concepcion
-        12 to 25   // Navidad
+        1 to 1,
+        3 to 24,
+        4 to 2,
+        5 to 1,
+        5 to 25,
+        6 to 20,
+        7 to 9,
+        12 to 8,
+        12 to 25
     )
 
     fun isBusinessDayAr(date: LocalDate, extraHolidays: Set<LocalDate> = emptySet()): Boolean {
@@ -37,10 +36,6 @@ object CaucionCalculator {
         return date !in extraHolidays
     }
 
-    /**
-     * Calcula dias corridos hasta el proximo dia habil bursatil en Argentina.
-     * Util para caución de 1 dia habil, fin de semana (3 dias) o finde largo (4-5 dias).
-     */
     fun nextBusinessDaySpan(
         from: LocalDate,
         extraHolidays: Set<LocalDate> = emptySet()
@@ -53,9 +48,6 @@ object CaucionCalculator {
         return days to cursor
     }
 
-    /**
-     * Calcula los dias corridos del proximo fin de semana o finde largo a partir de la fecha dada.
-     */
     fun upcomingWeekendSpan(
         from: LocalDate,
         extraHolidays: Set<LocalDate> = emptySet()

@@ -30,6 +30,24 @@ interface PortfolioDao {
     @Query("SELECT * FROM posiciones WHERE portfolio_id = :portfolioId ORDER BY tipo_activo, ticker")
     fun observePositions(portfolioId: Long): Flow<List<PositionEntity>>
 
+    @Query("SELECT * FROM posiciones WHERE portfolio_id = :portfolioId AND ticker = :ticker LIMIT 1")
+    suspend fun getPosition(portfolioId: Long, ticker: String): PositionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertPosition(position: PositionEntity)
+
+    @Query("DELETE FROM posiciones WHERE portfolio_id = :portfolioId AND ticker = :ticker")
+    suspend fun deletePosition(portfolioId: Long, ticker: String)
+
+    @Query("UPDATE posiciones SET ultimo_precio = :ultimoPrecio, actualizado_en = :nowIso WHERE ticker = :ticker")
+    suspend fun updateMarketPriceForTicker(ticker: String, ultimoPrecio: Double, nowIso: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOperation(operation: OperationEntity): Long
+
+    @Query("SELECT * FROM operaciones WHERE portfolio_id = :portfolioId ORDER BY id DESC LIMIT 40")
+    fun observeOperations(portfolioId: Long): Flow<List<OperationEntity>>
+
     @Query("SELECT * FROM cauciones WHERE portfolio_id = :portfolioId ORDER BY id DESC")
     fun observeCauciones(portfolioId: Long): Flow<List<CaucionEntity>>
 
@@ -41,6 +59,127 @@ interface PortfolioDao {
 
     @Query("UPDATE cauciones SET estado = 'LIQUIDADA' WHERE id = :caucionId AND estado = 'ACTIVA'")
     suspend fun markCaucionLiquidada(caucionId: Long): Int
+
+    @Transaction
+    suspend fun executeTradeAtomic(
+        portfolioId: Long,
+        ticker: String,
+        tipoActivo: String,
+        lado: String,
+        cantidad: Double,
+        precioUnitario: Double,
+        moneda: String,
+        feePct: Double,
+        tir: Double?,
+        paridad: Double?,
+        nowIso: String
+    ): Double {
+        val cleanTicker = ticker.trim().uppercase()
+        val cleanLado = lado.trim().uppercase()
+        val cleanMoneda = moneda.trim().uppercase()
+        val cleanTipo = tipoActivo.trim().uppercase()
+        if (cleanTicker.isEmpty()) throw IllegalArgumentException("Ingresá un ticker válido")
+        if (cantidad <= 0.0 || precioUnitario <= 0.0) {
+            throw IllegalArgumentException("Cantidad y precio deben ser mayores a cero")
+        }
+
+        val isFixedIncome = cleanTipo == "BONO" || cleanTipo == "LETRA" || cleanTipo == "ON"
+        val unitFactor = if (isFixedIncome && precioUnitario > 5.0) 0.01 else 1.0
+        val bruto = cantidad * precioUnitario * unitFactor
+        val arancel = bruto * (feePct.coerceAtLeast(0.0) / 100.0)
+        val currentBalance = getBalance(portfolioId, cleanMoneda)?.disponible ?: 0.0
+        val existing = getPosition(portfolioId, cleanTicker)
+
+        if (cleanLado == "COMPRA") {
+            val totalNeto = bruto + arancel
+            if (currentBalance < totalNeto) {
+                throw IllegalStateException("Saldo insuficiente en $cleanMoneda (necesitás ${String.format("%,.0f", totalNeto)})")
+            }
+            upsertBalance(
+                PortfolioBalanceEntity(
+                    portfolioId = portfolioId,
+                    moneda = cleanMoneda,
+                    disponible = (currentBalance - totalNeto).coerceAtLeast(0.0),
+                    actualizadoEn = nowIso
+                )
+            )
+            val prevQty = existing?.cantidad ?: 0.0
+            val prevAvg = existing?.precioPromedio ?: 0.0
+            val newQty = prevQty + cantidad
+            val newAvg = if (newQty > 0.0) ((prevQty * prevAvg) + (cantidad * precioUnitario)) / newQty else precioUnitario
+            upsertPosition(
+                PositionEntity(
+                    portfolioId = portfolioId,
+                    ticker = cleanTicker,
+                    tipoActivo = cleanTipo,
+                    moneda = cleanMoneda,
+                    cantidad = newQty,
+                    precioPromedio = newAvg,
+                    ultimoPrecio = precioUnitario,
+                    tir = tir ?: existing?.tir,
+                    paridad = paridad ?: existing?.paridad,
+                    actualizadoEn = nowIso
+                )
+            )
+            insertOperation(
+                OperationEntity(
+                    portfolioId = portfolioId,
+                    fecha = nowIso,
+                    ticker = cleanTicker,
+                    tipoActivo = cleanTipo,
+                    lado = "COMPRA",
+                    cantidad = cantidad,
+                    precioUnitario = precioUnitario,
+                    arancel = arancel,
+                    totalNeto = totalNeto,
+                    moneda = cleanMoneda
+                )
+            )
+            return totalNeto
+        } else if (cleanLado == "VENTA") {
+            if (existing == null || existing.cantidad < cantidad) {
+                throw IllegalStateException("No tenés suficientes nominales de $cleanTicker para vender")
+            }
+            val totalNeto = (bruto - arancel).coerceAtLeast(0.0)
+            upsertBalance(
+                PortfolioBalanceEntity(
+                    portfolioId = portfolioId,
+                    moneda = cleanMoneda,
+                    disponible = currentBalance + totalNeto,
+                    actualizadoEn = nowIso
+                )
+            )
+            val remaining = existing.cantidad - cantidad
+            if (remaining <= 0.0001) {
+                deletePosition(portfolioId, cleanTicker)
+            } else {
+                upsertPosition(
+                    existing.copy(
+                        cantidad = remaining,
+                        ultimoPrecio = precioUnitario,
+                        actualizadoEn = nowIso
+                    )
+                )
+            }
+            insertOperation(
+                OperationEntity(
+                    portfolioId = portfolioId,
+                    fecha = nowIso,
+                    ticker = cleanTicker,
+                    tipoActivo = existing.tipoActivo,
+                    lado = "VENTA",
+                    cantidad = cantidad,
+                    precioUnitario = precioUnitario,
+                    arancel = arancel,
+                    totalNeto = totalNeto,
+                    moneda = cleanMoneda
+                )
+            )
+            return totalNeto
+        } else {
+            throw IllegalArgumentException("Operación inválida: $cleanLado")
+        }
+    }
 
     @Transaction
     suspend fun createCaucionAtomic(
@@ -67,7 +206,7 @@ interface PortfolioDao {
                 actualizadoEn = nowIso
             )
         )
-        val id = insertCaucion(
+        return insertCaucion(
             CaucionEntity(
                 portfolioId = portfolioId,
                 moneda = moneda,
@@ -80,7 +219,6 @@ interface PortfolioDao {
                 estado = "ACTIVA"
             )
         )
-        return id
     }
 
     @Transaction
@@ -112,9 +250,24 @@ interface AlertsDao {
     @Query("SELECT * FROM alertas_precio ORDER BY id DESC")
     fun observeAlerts(): Flow<List<PriceAlertEntity>>
 
+    @Query("SELECT * FROM alertas_precio WHERE ticker = :ticker LIMIT 1")
+    suspend fun getAlertByTicker(ticker: String): PriceAlertEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAlert(alert: PriceAlertEntity): Long
 
     @Query("DELETE FROM alertas_precio WHERE id = :alertId")
     suspend fun deleteAlert(alertId: Long)
+}
+
+@Dao
+interface CustomCatalogDao {
+    @Query("SELECT * FROM catalogo_custom ORDER BY creado_en DESC")
+    fun observeCustomAssets(): Flow<List<CustomAssetEntity>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertCustomAsset(asset: CustomAssetEntity)
+
+    @Query("DELETE FROM catalogo_custom WHERE ticker = :ticker")
+    suspend fun deleteCustomAsset(ticker: String)
 }
