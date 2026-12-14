@@ -114,7 +114,7 @@ object CommitteeEngine {
         val prompt = buildString {
             appendLine("Evaluá el activo ${technical.ticker} según cada inversor: $namesList.")
             appendLine("Datos reales: precio ${String.format("%.2f", technical.lastClose)}, var 30d ${String.format("%.1f", technical.monthlyReturnPct)}%, volatilidad anual ${String.format("%.1f", technical.annualizedVolatilityPct)}%, RSI ${String.format("%.1f", technical.rsi14)}, Buffett ${technical.buffettLabel}, temática ${technical.megatendencia}, señal técnica ${technical.gaugeLabel}.")
-            appendLine("Respondé SOLO JSON con formato {"votos":[{"nombre":"...","senal":1|0|-1,"confianza":0.75,"motivo":"1 frase corta en castellano"}]}.")
+            appendLine("Respondé SOLO JSON con formato {\"votos\":[{\"nombre\":\"...\",\"senal\":1|0|-1,\"confianza\":0.75,\"motivo\":\"1 frase corta en castellano\"}]}.")
         }
 
         val raw = cloudAiClient.completeJsonPrompt(

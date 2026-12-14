@@ -71,7 +71,8 @@ fun CachoApp(viewModel: MainViewModel) {
 
     val activePortfolioName = state.portfolios
         .firstOrNull { it.id == state.activePortfolioId }
-        ?.nombre ?: "Cartera Principal"
+        ?.let { "${it.nombre} · ${it.objetivo.replace("_", " ")}" }
+        ?: "Cartera Principal"
 
     Scaffold(
         containerColor = BgCanvas,
@@ -155,7 +156,7 @@ fun CachoApp(viewModel: MainViewModel) {
                         onDeleteAlert = viewModel::deletePriceAlert,
                         onAnalyzeTicker = { ticker ->
                             currentTab = MainTab.ANALISIS
-                            viewModel.runAssetAnalysis(ticker)
+                            viewModel.runOrchestratedAnalysis(ticker)
                         }
                     )
 
@@ -184,11 +185,10 @@ fun CachoApp(viewModel: MainViewModel) {
                     MainTab.ANALISIS -> AnalisisScreen(
                         state = state,
                         onTickerChange = viewModel::updateAnalysisTicker,
-                        onAnalyze = viewModel::runAssetAnalysis,
+                        onAnalyze = viewModel::runOrchestratedAnalysis,
                         onStopAnalysis = viewModel::stopAnalysis,
                         onSelectFilter = viewModel::selectCommitteeFilter,
                         onRunCommittee = viewModel::runCommittee13Legends,
-                        onStopCommittee = viewModel::stopCommittee,
                         onRefreshNews = viewModel::refreshNews,
                         onChangeDepth = viewModel::setAnalysisDepth,
                         onChangeCriteria = viewModel::updateCriteria,

@@ -20,10 +20,10 @@ class NewsApiClient(
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
 ) {
-    private val itemRegex = Regex("<item>([\s\S]*?)</item>", RegexOption.IGNORE_CASE)
-    private val titleRegex = Regex("<title><!\[CDATA\[([\s\S]*?)]]></title>|<title>([\s\S]*?)</title>", RegexOption.IGNORE_CASE)
-    private val linkRegex = Regex("<link>([\s\S]*?)</link>", RegexOption.IGNORE_CASE)
-    private val pubDateRegex = Regex("<pubDate>([\s\S]*?)</pubDate>", RegexOption.IGNORE_CASE)
+    private val itemRegex = Regex("<item>([\\s\\S]*?)</item>", RegexOption.IGNORE_CASE)
+    private val titleRegex = Regex("<title><!\\[CDATA\\[([\\s\\S]*?)]]></title>|<title>([\\s\\S]*?)</title>", RegexOption.IGNORE_CASE)
+    private val linkRegex = Regex("<link>([\\s\\S]*?)</link>", RegexOption.IGNORE_CASE)
+    private val pubDateRegex = Regex("<pubDate>([\\s\\S]*?)</pubDate>", RegexOption.IGNORE_CASE)
 
     suspend fun fetchRecentNews(ticker: String? = null, maxAgeDays: Long = 3L): List<NewsRagEntity> =
         withContext(Dispatchers.IO) {
@@ -65,7 +65,7 @@ class NewsApiClient(
                             url = link,
                             publicadaEn = pubInstant.toString(),
                             hechoClave = title.take(220),
-                            activosJson = if (!ticker.isNullOrBlank()) "["${ticker.uppercase()}"]" else "[]",
+                            activosJson = if (!ticker.isNullOrBlank()) "[\"${ticker.uppercase()}\"]" else "[]",
                             sesgo = sesgo,
                             relevancia = if (!ticker.isNullOrBlank()) 4 else 3,
                             categoria = if (sourceName.contains("Política")) "politica_ar" else "mercado",
@@ -117,9 +117,9 @@ class NewsApiClient(
         private fun cleanText(raw: String): String {
             return raw.replace(Regex("<[^>]+>"), " ")
                 .replace("&amp;", "&")
-                .replace("&quot;", """)
+                .replace("&quot;", "\"")
                 .replace("&#39;", "'")
-                .replace(Regex("\s+"), " ")
+                .replace(Regex("\\s+"), " ")
                 .trim()
         }
 

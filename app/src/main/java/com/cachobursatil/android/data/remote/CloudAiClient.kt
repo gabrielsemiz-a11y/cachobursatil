@@ -43,7 +43,7 @@ data class AssetAnalysisVerdict(
 class CloudAiClient(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
         .build()
 ) {
     private val json = Json {
@@ -51,6 +51,7 @@ class CloudAiClient(
         isLenient = true
     }
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+    private val cloudSemaphore = Semaphore(3)
 
     suspend fun completeJsonPrompt(
         prompt: String,
@@ -65,16 +66,16 @@ class CloudAiClient(
         if (localOnlyMode) return@withContext null
 
         if (groqKey.isNotBlank()) {
-            val groqOut = runCatching {
-                callGroq(groqKey, groqModel, prompt, maxTokens)
-            }.getOrNull()
+            val groqOut = cloudSemaphore.withPermit {
+                runCatching { callGroq(groqKey, groqModel, prompt, maxTokens) }.getOrNull()
+            }
             if (!groqOut.isNullOrBlank()) return@withContext groqOut
         }
 
         if (openRouterKey.isNotBlank()) {
-            val orOut = runCatching {
-                callOpenRouter(openRouterKey, nemotronModel, prompt, maxTokens, denyDataCollection)
-            }.getOrNull()
+            val orOut = cloudSemaphore.withPermit {
+                runCatching { callOpenRouter(openRouterKey, nemotronModel, prompt, maxTokens, denyDataCollection) }.getOrNull()
+            }
             if (!orOut.isNullOrBlank()) return@withContext orOut
         }
 
@@ -260,7 +261,7 @@ class CloudAiClient(
         val root = json.parseToJsonElement(rawBody).jsonObject
         val msg = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonObject
         val content = msg?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
-        return content.replace(Regex("<think>[\s\S]*?</think>"), "").trim()
+        return content.replace(Regex("<think>[\\s\\S]*?</think>"), "").trim()
     }
 
     private fun parseVerdict(ticker: String, rawText: String, modo: String): AssetAnalysisVerdict? {

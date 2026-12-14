@@ -31,13 +31,17 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.cachobursatil.android.data.local.PositionEntity
+import com.cachobursatil.android.domain.engine.AuditGroup
 import com.cachobursatil.android.domain.engine.FinancialRulesEngine
+import com.cachobursatil.android.domain.engine.PortfolioAuditEngine
 import com.cachobursatil.android.ui.components.CachoCard
 import com.cachobursatil.android.ui.components.Formatters
 import com.cachobursatil.android.ui.components.SectionHeader
 import com.cachobursatil.android.ui.components.SelectablePill
 import com.cachobursatil.android.ui.components.StatusBadge
 import com.cachobursatil.android.ui.theme.AmberWarn
+import com.cachobursatil.android.ui.theme.BorderSubtle
 import com.cachobursatil.android.ui.theme.CrimsonLoss
 import com.cachobursatil.android.ui.theme.CyanAccent
 import com.cachobursatil.android.ui.theme.EmeraldGain
@@ -81,25 +85,24 @@ fun CarterasScreen(
     val arsCash = state.balances.firstOrNull { it.moneda == "ARS" }?.disponible ?: 0.0
     val usdCash = state.balances.firstOrNull { it.moneda == "USD" }?.disponible ?: 0.0
 
+    val rvPositions = state.positions.filter { PortfolioAuditEngine.classifyGroup(it.tipoActivo) == AuditGroup.RENTA_VARIABLE }
+    val bonosPositions = state.positions.filter { PortfolioAuditEngine.classifyGroup(it.tipoActivo) == AuditGroup.BONOS_LETRAS }
+    val onsPositions = state.positions.filter { PortfolioAuditEngine.classifyGroup(it.tipoActivo) == AuditGroup.ONS }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Selector de carteras
+        // 1. Selector multi-cartera
         item {
-            CachoCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SectionHeader("Mis Carteras", "Saldos y tenencias aislados por cartera")
-                    TextButton(onClick = { showNewPortfolio = true }) {
-                        Text("+ Nueva", color = EmeraldGain)
-                    }
-                }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 FlowRow(
+                    modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -111,33 +114,33 @@ fun CarterasScreen(
                         )
                     }
                 }
+                TextButton(onClick = { showNewPortfolio = true }) {
+                    Text("+ Nueva", color = EmeraldGain)
+                }
             }
         }
 
-        // 2. Saldos disponibles y acciones rapidas
+        // 2. Tarjeta Hero de Patrimonio Total (ARS + USD) + chips de efectivo disponible (Prototipo)
         item {
-            CachoCard {
-                Text("Liquidez disponible", style = MaterialTheme.typography.titleMedium)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+            CachoCard(borderColor = EmeraldGain.copy(alpha = 0.4f)) {
+                Text("Patrimonio Total", style = MaterialTheme.typography.labelMedium, color = TextSecondary)
+                Text(
+                    text = "${Formatters.ars(state.totalPatrimonyArs)} ARS",
+                    style = TabularNumberStyle.copy(fontSize = 26.sp, fontWeight = FontWeight.Bold),
+                    color = TextPrimary
+                )
+                Text(
+                    text = Formatters.usd(state.totalPatrimonyUsd),
+                    style = TabularNumberStyle.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+                    color = TextSecondary
+                )
+                Text("Efectivo disponible", style = MaterialTheme.typography.labelSmall, color = TextSecondary)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Pesos (ARS)", style = MaterialTheme.typography.labelSmall)
-                        Text(
-                            text = Formatters.ars(arsCash),
-                            style = TabularNumberStyle.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
-                            color = EmeraldGain
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Dólares (USD)", style = MaterialTheme.typography.labelSmall)
-                        Text(
-                            text = Formatters.usd(usdCash),
-                            style = TabularNumberStyle.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
-                            color = CyanAccent
-                        )
-                    }
+                    StatusBadge("● ARS ${Formatters.ars(arsCash)}", EmeraldGain)
+                    StatusBadge("● ${Formatters.usd(usdCash)}", CyanAccent)
                 }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -146,56 +149,25 @@ fun CarterasScreen(
                     Button(
                         onClick = { showTradeDialog = true },
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldGain)
-                    ) {
-                        Text("Registrar Operación")
-                    }
-                    OutlinedButton(onClick = { showBalanceDialog = true }) {
-                        Text("Editar Saldo")
-                    }
-                    OutlinedButton(onClick = onExportCsv) {
-                        Text("Exportar CSV")
-                    }
+                    ) { Text("Registrar Operación") }
+                    OutlinedButton(onClick = { showBalanceDialog = true }) { Text("Editar Saldo") }
+                    OutlinedButton(onClick = onExportCsv) { Text("Exportar CSV") }
                 }
             }
         }
 
-        // 3. Paso 1: Propuesta de Cartera Inicial
-        item {
-            CachoCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Paso 1 · Cartera Inicial Sugerida", style = MaterialTheme.typography.titleMedium)
-                        Text("Distribución base núcleo + renta fija + caución", style = MaterialTheme.typography.bodySmall)
-                    }
-                    TextButton(onClick = { showStep1 = !showStep1 }) {
-                        Text(if (showStep1) "Ocultar" else "Ver", color = CyanAccent)
-                    }
-                }
-                if (showStep1) {
-                    state.step1Proposal.forEach { item ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("${item.ticker} (${item.tipoActivo})", style = MaterialTheme.typography.titleSmall)
-                                Text(item.motivo, style = MaterialTheme.typography.bodySmall)
-                            }
-                            StatusBadge("${item.pesoPct}%", EmeraldGain)
-                        }
-                    }
-                }
-            }
+        // 3. Bloques separados por clase de activo (Prototipo + Skill)
+        if (rvPositions.isNotEmpty()) {
+            item { SectionHeader("Renta Variable (${rvPositions.size})", "CEDEARs y Acciones") }
+            items(rvPositions, key = { "rv_${it.portfolioId}_${it.ticker}" }) { pos -> PositionRowCard(pos) }
         }
-
-        // 4. Tenencias actuales
-        item {
-            SectionHeader("Posiciones en Cartera (${state.positions.size})", "Renta variable y renta fija")
+        if (bonosPositions.isNotEmpty()) {
+            item { SectionHeader("Bonos Soberanos y Letras (${bonosPositions.size})", "Valuación normalizada 1/100 VN") }
+            items(bonosPositions, key = { "bono_${it.portfolioId}_${it.ticker}" }) { pos -> PositionRowCard(pos) }
+        }
+        if (onsPositions.isNotEmpty()) {
+            item { SectionHeader("Obligaciones Negociables (${onsPositions.size})", "Control de paridad y TIR") }
+            items(onsPositions, key = { "on_${it.portfolioId}_${it.ticker}" }) { pos -> PositionRowCard(pos) }
         }
         if (state.positions.isEmpty()) {
             item {
@@ -203,49 +175,10 @@ fun CarterasScreen(
                     Text("Todavía no registraste posiciones en esta cartera.", style = MaterialTheme.typography.bodySmall)
                 }
             }
-        } else {
-            items(state.positions, key = { "${it.portfolioId}_${it.ticker}" }) { pos ->
-                val isRf = pos.tipoActivo in listOf("BONO", "LETRA", "ON")
-                val norm = if (isRf) FinancialRulesEngine.normalizeFixedIncomePair(pos.precioPromedio, pos.ultimoPrecio) else null
-                val overheatedOn = pos.tipoActivo == "ON" && FinancialRulesEngine.isOnParityOverheated(pos.paridad)
-                CachoCard(borderColor = if (overheatedOn) CrimsonLoss else com.cachobursatil.android.ui.theme.BorderSubtle) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(pos.ticker, style = MaterialTheme.typography.titleSmall)
-                            StatusBadge(pos.tipoActivo, CyanAccent)
-                            if (overheatedOn) StatusBadge("PAR >104%", CrimsonLoss)
-                        }
-                        Text(
-                            text = "${Formatters.num(pos.cantidad, 0)} u.",
-                            style = TabularNumberStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                            color = TextPrimary
-                        )
-                    }
-                    val detailLine = if (isRf && norm != null) {
-                        val par = pos.paridad?.let { " · Paridad ${Formatters.pct(it)}" } ?: ""
-                        val tir = pos.tir?.let { " · TIR ${Formatters.pct(it)}" } ?: ""
-                        "VN 100: ${Formatters.num(norm.ultimoPrecio100, 2)}$par$tir"
-                    } else {
-                        val pnl = if (pos.precioPromedio > 0.0) ((pos.ultimoPrecio - pos.precioPromedio) / pos.precioPromedio) * 100.0 else 0.0
-                        "Prom: ${Formatters.num(pos.precioPromedio, 2)} · Últ: ${Formatters.num(pos.ultimoPrecio, 2)} (${Formatters.pct(pnl, true)})"
-                    }
-                    Text(detailLine, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                }
-            }
         }
 
-        // 5. Cauciones activas
-        item {
-            SectionHeader("Cauciones", "Colocaciones activas y liquidadas")
-        }
+        // 4. Tarjeta destacada de Cauciones con boton directo Liquidar
+        item { SectionHeader("Caución", "Colocaciones activas y liquidadas") }
         if (state.cauciones.isEmpty()) {
             item {
                 CachoCard {
@@ -254,7 +187,7 @@ fun CarterasScreen(
             }
         } else {
             items(state.cauciones, key = { it.id }) { c ->
-                CachoCard {
+                CachoCard(borderColor = if (c.estado == "ACTIVA") EmeraldGain.copy(alpha = 0.6f) else BorderSubtle) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -273,9 +206,43 @@ fun CarterasScreen(
                             )
                         }
                         if (c.estado == "ACTIVA") {
-                            TextButton(onClick = { onLiquidarCaucion(c.id) }) {
-                                Text("Liquidar", color = AmberWarn)
+                            OutlinedButton(onClick = { onLiquidarCaucion(c.id) }) {
+                                Text("Liquidar", color = EmeraldGain)
                             }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Paso 1: Propuesta de Cartera Inicial
+        item {
+            CachoCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Paso 1 · Cartera Inicial Sugerida", style = MaterialTheme.typography.titleMedium)
+                        Text("Distribución núcleo + renta fija + caución", style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { showStep1 = !showStep1 }) {
+                        Text(if (showStep1) "Ocultar" else "Ver", color = CyanAccent)
+                    }
+                }
+                if (showStep1) {
+                    state.step1Proposal.forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${item.ticker} (${item.tipoActivo})", style = MaterialTheme.typography.titleSmall)
+                                Text(item.motivo, style = MaterialTheme.typography.bodySmall)
+                            }
+                            StatusBadge("${item.pesoPct}%", EmeraldGain)
                         }
                     }
                 }
@@ -447,5 +414,44 @@ fun CarterasScreen(
                 Button(onClick = onDismissCsv) { Text("Cerrar") }
             }
         )
+    }
+}
+
+@Composable
+private fun PositionRowCard(pos: PositionEntity) {
+    val isRf = pos.tipoActivo in listOf("BONO", "LETRA", "ON")
+    val norm = if (isRf) FinancialRulesEngine.normalizeFixedIncomePair(pos.precioPromedio, pos.ultimoPrecio) else null
+    val overheatedOn = pos.tipoActivo == "ON" && FinancialRulesEngine.isOnParityOverheated(pos.paridad)
+
+    CachoCard(borderColor = if (overheatedOn) CrimsonLoss else BorderSubtle) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(pos.ticker, style = MaterialTheme.typography.titleSmall)
+                StatusBadge(pos.tipoActivo, CyanAccent)
+                if (overheatedOn) StatusBadge("PAR >104%", CrimsonLoss)
+            }
+            Text(
+                text = "${Formatters.num(pos.cantidad, 0)} u.",
+                style = TabularNumberStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                color = TextPrimary
+            )
+        }
+        val detailLine = if (isRf && norm != null) {
+            val par = pos.paridad?.let { " · Paridad ${Formatters.pct(it)}" } ?: ""
+            val tir = pos.tir?.let { " · TIR ${Formatters.pct(it)}" } ?: ""
+            "VN 100: ${Formatters.num(norm.ultimoPrecio100, 2)}$par$tir"
+        } else {
+            val pnl = if (pos.precioPromedio > 0.0) ((pos.ultimoPrecio - pos.precioPromedio) / pos.precioPromedio) * 100.0 else 0.0
+            "Prom: ${Formatters.num(pos.precioPromedio, 2)} · Últ: ${Formatters.num(pos.ultimoPrecio, 2)} (${Formatters.pct(pnl, true)})"
+        }
+        Text(detailLine, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
     }
 }

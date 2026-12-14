@@ -11,7 +11,7 @@ import androidx.compose.ui.unit.sp
 
 val BgCanvas = Color(0xFF0D1117)
 val BgSurface = Color(0xFF161B22)
-val BgSurfaceElevated = Color(0xFF1F2630)
+val BgSurfaceElevated = Color(0xFF21262D)
 val BorderSubtle = Color(0xFF30363D)
 
 val TextPrimary = Color(0xFFF0F6FC)

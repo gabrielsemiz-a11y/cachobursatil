@@ -1,13 +1,10 @@
 # Avance del Proyecto — Cacho Bursátil Android
 
-- **v1.0.0-fase1:** Arquitectura base Kotlin/Compose/Room, GitHub Actions CI/CD, Multi-Cartera, MEP y Cauciones.
+- **v1.0.0-fase1:** Base Kotlin/Compose/Room, CI/CD, Multi-Cartera, MEP y Cauciones.
 - **v2.0.0-fase2:** Operaciones atómicas sin `Result<T>` en Room, Yahoo Finance, Motor Técnico, Ranking/Radar/Alertas y failover Groq ⇄ Nemotron.
-- **v3.0.0-completa (Actual):**
-  - Regla estricta de caución en vivo: `0,0%` si no hay dato de mercado en los últimos 60 minutos (eliminado cualquier valor por defecto).
-  - Corrección visual en pantallas angostas mediante `FlowRow`, `weight(1f)` y truncado limpio (`TextOverflow.Ellipsis`).
-  - Comité de 13 Leyendas con filtros (`Todas`, `Value`, `Growth`, `Riesgo`), consenso ponderado, Risk Manager y botón `Detener`.
-  - Auditoría Paso 2 en 3 tablas separadas + ejecución atómica en 3 fases + Paso 3 Salubridad dinámica (0–100).
-  - Noticias recientes (≤3 días) por RSS + caché Room.
-  - Informes PDF nativos (`PdfDocument`) compartibles vía `FileProvider`.
-  - Respaldo/Restauración JSON sin claves API y ping opcional de sincronización PC.
-  - 4 suites de tests unitarios JVM (`CaucionCalculatorTest`, `FinancialRulesEngineTest`, `TechnicalEngineTest`, `PortfolioAuditEngineTest`).
+- **v3.0.0 / v3.0.1-fix:** Regla estricta `0,0%` en caución sin dato de la última hora, Comité 13 Leyendas, Paso 2/3, PDF, Backup JSON y corrección de escapes Kotlin en `NewsApiClient`, `CloudAiClient` y `CommitteeEngine`.
+- **v3.1.0 (Actual):**
+  - **Orquestador paralelo (`AnalysisOrchestrator`):** Flujo en 4 etapas cancelables (Datos en paralelo → Especialistas + Comité → Risk Manager → Conclusión Final) + `Semaphore(3)` y timeout `120s` en `CloudAiClient`.
+  - **Auditoría Paso 2 en lotes paralelos** con barra inferior fija (`Ejecutar 3 Fases` + `Detener`).
+  - **Alineación completa al prototipo visual y `ui-cacho-bursatil-android`:** Tokens `#21262D`, radios `16.dp`, chips pill `CircleShape`, Tarjeta Hero de Patrimonio en Carteras, bloques por clase de activo, anillo circular de Salubridad, gráfico nativo con SMA50/SMA200 + `Ampliar` y velocímetro TradingView con etiquetas alrededor del arco.
+  - **5 suites de tests JVM:** `CaucionCalculatorTest`, `FinancialRulesEngineTest`, `TechnicalEngineTest`, `PortfolioAuditEngineTest`, `OrchestratorTest`.

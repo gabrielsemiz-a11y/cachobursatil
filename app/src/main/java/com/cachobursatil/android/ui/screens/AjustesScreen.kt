@@ -34,7 +34,6 @@ import com.cachobursatil.android.ui.theme.CrimsonLoss
 import com.cachobursatil.android.ui.theme.CyanAccent
 import com.cachobursatil.android.ui.theme.EmeraldGain
 import com.cachobursatil.android.ui.theme.TextPrimary
-import com.cachobursatil.android.ui.theme.TextSecondary
 import com.cachobursatil.android.ui.viewmodel.MainUiState
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -72,7 +71,6 @@ fun AjustesScreen(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. Parametros de Mercado
         item {
             CachoCard {
                 SectionHeader("Parámetros de Mercado", "Ajustes locales del simulador y renta fija")
@@ -102,13 +100,10 @@ fun AjustesScreen(
                         )
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldGain)
-                ) {
-                    Text("Guardar Parámetros")
-                }
+                ) { Text("Guardar Parámetros") }
             }
         }
 
-        // 2. Privacidad y Seguridad
         item {
             CachoCard {
                 SectionHeader("Privacidad y Seguridad", "Tus claves se cifran en Android Keystore")
@@ -118,18 +113,15 @@ fun AjustesScreen(
                 Button(
                     onClick = { onSavePrivacy(pctOnly, denyCollection, localOnly) },
                     colors = ButtonDefaults.buttonColors(containerColor = EmeraldGain)
-                ) {
-                    Text("Guardar Privacidad")
-                }
+                ) { Text("Guardar Privacidad") }
             }
         }
 
-        // 3. Configuracion Avanzada (Proveedores, Modelos, GGUF y PC Sync)
         item {
             CachoCard {
                 SectionHeader(
                     title = "Configuración Avanzada",
-                    subtitle = "Proveedores de IA en nube, modelo local GGUF y sincronización PC opcional"
+                    subtitle = "Proveedores en nube, modelo local GGUF y sincronización PC opcional"
                 )
                 OutlinedTextField(
                     value = groqKey,
@@ -195,12 +187,8 @@ fun AjustesScreen(
                             geminiKey = ""
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = EmeraldGain)
-                    ) {
-                        Text("Guardar Configuración")
-                    }
-                    OutlinedButton(onClick = onPingPc) {
-                        Text("Probar PC")
-                    }
+                    ) { Text("Guardar Configuración") }
+                    OutlinedButton(onClick = onPingPc) { Text("Probar PC") }
                 }
                 if (state.pcSyncStatus.isNotBlank()) {
                     Text(state.pcSyncStatus, style = MaterialTheme.typography.bodySmall, color = CyanAccent)
@@ -208,7 +196,6 @@ fun AjustesScreen(
             }
         }
 
-        // 4. Prueba de Conexiones
         item {
             CachoCard {
                 Row(
@@ -237,13 +224,10 @@ fun AjustesScreen(
             }
         }
 
-        // 5. Respaldo y Restauracion JSON
         item {
             CachoCard {
                 SectionHeader("Respaldo / Restauración JSON", "Exporta tu cartera sin incluir claves API")
-                OutlinedButton(onClick = onGenerateBackup) {
-                    Text("Generar Respaldo JSON")
-                }
+                OutlinedButton(onClick = onGenerateBackup) { Text("Generar Respaldo JSON") }
                 if (state.backupJsonExport.isNotBlank()) {
                     OutlinedTextField(
                         value = state.backupJsonExport,
@@ -264,9 +248,7 @@ fun AjustesScreen(
                 Button(
                     onClick = { onRestoreBackup(restoreJsonInput) },
                     colors = ButtonDefaults.buttonColors(containerColor = CyanAccent)
-                ) {
-                    Text("Restaurar Cartera")
-                }
+                ) { Text("Restaurar Cartera") }
             }
         }
     }

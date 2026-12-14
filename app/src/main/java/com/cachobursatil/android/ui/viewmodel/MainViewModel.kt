@@ -24,17 +24,20 @@ import com.cachobursatil.android.data.remote.MepSnapshot
 import com.cachobursatil.android.data.remote.NewsApiClient
 import com.cachobursatil.android.data.remote.PcSyncClient
 import com.cachobursatil.android.data.remote.RankingOpportunityItem
+import com.cachobursatil.android.data.remote.YahooChartSeries
 import com.cachobursatil.android.data.remote.YahooFinanceClient
 import com.cachobursatil.android.data.security.AnalysisDepth
 import com.cachobursatil.android.data.security.AppSettingsSnapshot
 import com.cachobursatil.android.data.security.EvaluationCriteriaConfig
 import com.cachobursatil.android.data.security.SecurePrefsStore
+import com.cachobursatil.android.domain.engine.AnalysisOrchestrator
 import com.cachobursatil.android.domain.engine.AuditPositionDecision
 import com.cachobursatil.android.domain.engine.BackupManager
 import com.cachobursatil.android.domain.engine.CaucionCalculator
 import com.cachobursatil.android.domain.engine.CommitteeEngine
 import com.cachobursatil.android.domain.engine.CommitteeFilter
 import com.cachobursatil.android.domain.engine.CommitteeReport
+import com.cachobursatil.android.domain.engine.OrchestratedConclusion
 import com.cachobursatil.android.domain.engine.PdfReportGenerator
 import com.cachobursatil.android.domain.engine.PortfolioAuditEngine
 import com.cachobursatil.android.domain.engine.PortfolioHealthReport
@@ -83,6 +86,8 @@ data class MainUiState(
     val balances: List<PortfolioBalanceEntity> = emptyList(),
     val positions: List<PositionEntity> = emptyList(),
     val cauciones: List<CaucionEntity> = emptyList(),
+    val totalPatrimonyArs: Double = 0.0,
+    val totalPatrimonyUsd: Double = 0.0,
     val step1Proposal: List<Step1SuggestedAllocation> = PortfolioAuditEngine.buildStep1Proposal(),
     val exportedCsvPreview: String? = null,
 
@@ -95,11 +100,14 @@ data class MainUiState(
     ),
     val reviews: List<PortfolioReviewEntity> = emptyList(),
 
-    // Analisis & Comite 13 Leyendas & Noticias 3d & PDF
+    // Analisis & Orquestador & Comite 13 Leyendas & Noticias 3d & PDF
     val analysisTickerInput: String = "NVDA",
     val isAnalyzing: Boolean = false,
+    val analysisStageText: String = "",
+    val chartSeries: YahooChartSeries? = null,
     val technicalSnapshot: TechnicalSnapshot? = null,
     val analysisVerdict: AssetAnalysisVerdict? = null,
+    val orchestratedConclusion: OrchestratedConclusion? = null,
     val committeeFilter: CommitteeFilter = CommitteeFilter.TODAS,
     val isRunningCommittee: Boolean = false,
     val committeeReport: CommitteeReport? = null,
@@ -157,32 +165,17 @@ class MainViewModel(
         }
         viewModelScope.launch {
             activePortfolioIdFlow.flatMapLatest { pDao.observeBalances(it) }.collect { bal ->
-                _uiState.update { st ->
-                    val health = PortfolioAuditEngine.computeHealth(
-                        st.positions, bal, st.cauciones, st.mep.precio, st.settings.criteria.dumraufIamc
-                    )
-                    st.copy(balances = bal, healthReport = health)
-                }
+                _uiState.update { st -> recalcPortfolioMetrics(st.copy(balances = bal)) }
             }
         }
         viewModelScope.launch {
             activePortfolioIdFlow.flatMapLatest { pDao.observePositions(it) }.collect { pos ->
-                _uiState.update { st ->
-                    val health = PortfolioAuditEngine.computeHealth(
-                        pos, st.balances, st.cauciones, st.mep.precio, st.settings.criteria.dumraufIamc
-                    )
-                    st.copy(positions = pos, healthReport = health)
-                }
+                _uiState.update { st -> recalcPortfolioMetrics(st.copy(positions = pos)) }
             }
         }
         viewModelScope.launch {
             activePortfolioIdFlow.flatMapLatest { pDao.observeCauciones(it) }.collect { cauc ->
-                _uiState.update { st ->
-                    val health = PortfolioAuditEngine.computeHealth(
-                        st.positions, st.balances, cauc, st.mep.precio, st.settings.criteria.dumraufIamc
-                    )
-                    st.copy(cauciones = cauc, healthReport = health)
-                }
+                _uiState.update { st -> recalcPortfolioMetrics(st.copy(cauciones = cauc)) }
             }
         }
         viewModelScope.launch {
@@ -201,6 +194,19 @@ class MainViewModel(
                 _uiState.update { it.copy(recentNews = onlyFresh) }
             }
         }
+    }
+
+    private fun recalcPortfolioMetrics(st: MainUiState): MainUiState {
+        val totalArs = computeTotalPortfolioArs(st)
+        val safeMep = if (st.mep.precio > 0.0) st.mep.precio else 1200.0
+        val health = PortfolioAuditEngine.computeHealth(
+            st.positions, st.balances, st.cauciones, st.mep.precio, st.settings.criteria.dumraufIamc
+        )
+        return st.copy(
+            totalPatrimonyArs = totalArs,
+            totalPatrimonyUsd = if (safeMep > 0.0) totalArs / safeMep else 0.0,
+            healthReport = health
+        )
     }
 
     fun clearSnackbar() {
@@ -353,11 +359,13 @@ class MainViewModel(
                 database.portfolioDao().updateMarketPriceForTicker(q.ticker, q.price, nowIso)
             }
             _uiState.update { st ->
-                st.copy(
-                    isLoadingMarket = false,
-                    mep = mep,
-                    caucionCurve = curve,
-                    quotes = quotes
+                recalcPortfolioMetrics(
+                    st.copy(
+                        isLoadingMarket = false,
+                        mep = mep,
+                        caucionCurve = curve,
+                        quotes = quotes
+                    )
                 )
             }
         }
@@ -431,7 +439,7 @@ class MainViewModel(
         }
     }
 
-    // --- ANALISIS & COMITE 13 LEYENDAS & NOTICIAS 3D & PDF ---
+    // --- ORQUESTADOR PARALELO + COMITE 13 LEYENDAS + NOTICIAS 3D + PDF ---
 
     fun updateAnalysisTicker(ticker: String) {
         _uiState.update { it.copy(analysisTickerInput = ticker.uppercase()) }
@@ -444,18 +452,18 @@ class MainViewModel(
     fun stopAnalysis() {
         analysisJob?.cancel()
         analysisJob = null
-        _uiState.update { it.copy(isAnalyzing = false) }
-        postMessage("Análisis detenido")
-    }
-
-    fun stopCommittee() {
         committeeJob?.cancel()
         committeeJob = null
-        _uiState.update { it.copy(isRunningCommittee = false) }
-        postMessage("Comité detenido")
+        _uiState.update {
+            it.copy(
+                isAnalyzing = false,
+                isRunningCommittee = false,
+                analysisStageText = "Análisis detenido por el usuario"
+            )
+        }
     }
 
-    fun runAssetAnalysis(tickerOverride: String? = null) {
+    fun runOrchestratedAnalysis(tickerOverride: String? = null) {
         val ticker = (tickerOverride ?: _uiState.value.analysisTickerInput).trim().uppercase()
         if (ticker.isEmpty()) {
             postMessage("Ingresá un ticker para analizar")
@@ -467,36 +475,13 @@ class MainViewModel(
                 it.copy(
                     analysisTickerInput = ticker,
                     isAnalyzing = true,
+                    analysisStageText = "Iniciando análisis integral...",
                     analysisVerdict = null,
-                    committeeReport = null
+                    committeeReport = null,
+                    orchestratedConclusion = null
                 )
             }
             try {
-                val series = yahooFinanceClient.fetchDailySeries(ticker)
-                if (series == null) {
-                    _uiState.update { it.copy(isAnalyzing = false) }
-                    postMessage("No se encontró serie histórica para $ticker")
-                    return@launch
-                }
-                val tech = TechnicalEngine.analyzeSeries(
-                    ticker = ticker,
-                    currency = series.currency,
-                    closes = series.closes,
-                    lows = series.lows,
-                    highs = series.highs
-                )
-                _uiState.update { it.copy(technicalSnapshot = tech) }
-
-                val headlines = if (_uiState.value.settings.criteria.noticiasRecientes3d) {
-                    val freshNews = newsApiClient.fetchRecentNews(ticker, 3L)
-                    if (freshNews.isNotEmpty()) {
-                        database.newsDao().insertNewsBatch(freshNews)
-                    }
-                    freshNews.map { it.titulo }
-                } else {
-                    emptyList()
-                }
-
                 val st = _uiState.value
                 val totalArs = computeTotalPortfolioArs(st)
                 val posWeight = st.positions.firstOrNull { it.ticker.equals(ticker, true) }?.let { pos ->
@@ -508,26 +493,51 @@ class MainViewModel(
                     } else null
                 }
 
-                val verdict = cloudAiClient.analyzeAsset(
+                val result = AnalysisOrchestrator.runFullAnalysis(
                     ticker = ticker,
-                    technical = tech,
-                    recentHeadlines = headlines,
                     portfolioWeightPct = posWeight,
+                    committeeFilter = st.committeeFilter,
                     criteria = st.settings.criteria,
                     depth = st.settings.analysisDepth,
+                    yahooFinanceClient = yahooFinanceClient,
+                    newsApiClient = newsApiClient,
+                    cloudAiClient = cloudAiClient,
                     groqKey = securePrefs.getGroqApiKey(),
                     groqModel = st.settings.groqModel,
                     openRouterKey = securePrefs.getOpenRouterApiKey(),
                     nemotronModel = st.settings.openRouterNemotronModel,
                     denyDataCollection = st.settings.openRouterDenyDataCollection,
-                    localOnlyMode = st.settings.localOnlyMode
+                    localOnlyMode = st.settings.localOnlyMode,
+                    onStage = { stage ->
+                        _uiState.update { it.copy(analysisStageText = stage) }
+                    }
                 )
 
-                _uiState.update { it.copy(isAnalyzing = false, analysisVerdict = verdict) }
+                if (result == null) {
+                    _uiState.update { it.copy(isAnalyzing = false, analysisStageText = "") }
+                    postMessage("No se encontró serie histórica para $ticker")
+                    return@launch
+                }
+
+                if (result.recentNews.isNotEmpty()) {
+                    database.newsDao().insertNewsBatch(result.recentNews)
+                }
+
+                _uiState.update {
+                    it.copy(
+                        isAnalyzing = false,
+                        analysisStageText = "Análisis integral completado",
+                        chartSeries = result.series,
+                        technicalSnapshot = result.technical,
+                        analysisVerdict = result.verdict,
+                        committeeReport = result.committee,
+                        orchestratedConclusion = result.conclusion
+                    )
+                }
             } catch (_: CancellationException) {
-                _uiState.update { it.copy(isAnalyzing = false) }
+                _uiState.update { it.copy(isAnalyzing = false, analysisStageText = "Análisis detenido") }
             } catch (e: Exception) {
-                _uiState.update { it.copy(isAnalyzing = false) }
+                _uiState.update { it.copy(isAnalyzing = false, analysisStageText = "") }
                 postMessage(e.message ?: "Error durante el análisis")
             }
         }
@@ -541,7 +551,7 @@ class MainViewModel(
         }
         committeeJob?.cancel()
         committeeJob = viewModelScope.launch {
-            _uiState.update { it.copy(isRunningCommittee = true) }
+            _uiState.update { it.copy(isRunningCommittee = true, analysisStageText = "Consultando Comité (${it.committeeFilter.label})...") }
             try {
                 val st = _uiState.value
                 val report = CommitteeEngine.runCommittee(
@@ -555,9 +565,32 @@ class MainViewModel(
                     denyDataCollection = st.settings.openRouterDenyDataCollection,
                     localOnlyMode = st.settings.localOnlyMode
                 )
-                _uiState.update { it.copy(isRunningCommittee = false, committeeReport = report) }
+                val verdict = st.analysisVerdict
+                val conclusion = if (verdict != null) {
+                    AnalysisOrchestrator.synthesizeFinalConclusion(
+                        technical = tech,
+                        verdict = verdict,
+                        committee = report,
+                        headlines = st.recentNews.map { it.titulo },
+                        cloudAiClient = cloudAiClient,
+                        groqKey = securePrefs.getGroqApiKey(),
+                        groqModel = st.settings.groqModel,
+                        openRouterKey = securePrefs.getOpenRouterApiKey(),
+                        nemotronModel = st.settings.openRouterNemotronModel,
+                        denyDataCollection = st.settings.openRouterDenyDataCollection,
+                        localOnlyMode = st.settings.localOnlyMode
+                    )
+                } else null
+                _uiState.update {
+                    it.copy(
+                        isRunningCommittee = false,
+                        analysisStageText = "Comité actualizado",
+                        committeeReport = report,
+                        orchestratedConclusion = conclusion ?: it.orchestratedConclusion
+                    )
+                }
             } catch (_: CancellationException) {
-                _uiState.update { it.copy(isRunningCommittee = false) }
+                _uiState.update { it.copy(isRunningCommittee = false, analysisStageText = "Comité detenido") }
             } catch (e: Exception) {
                 _uiState.update { it.copy(isRunningCommittee = false) }
                 postMessage(e.message ?: "Error al consultar el Comité")
@@ -589,7 +622,7 @@ class MainViewModel(
         )
     }
 
-    // --- AUDITORIA PASO 2 (3 TABLAS + 3 FASES) Y PASO 3 ---
+    // --- AUDITORIA PASO 2 (PARALELO EN LOTES + 3 TABLAS + 3 FASES) Y PASO 3 ---
 
     fun stopAudit() {
         auditJob?.cancel()
@@ -606,28 +639,43 @@ class MainViewModel(
                 postMessage("Agregá al menos una posición en Carteras para auditar")
                 return@launch
             }
-            _uiState.update { it.copy(isAuditing = true, auditDecisions = emptyList(), auditProgressText = "Preparando auditoría...") }
+            _uiState.update {
+                it.copy(
+                    isAuditing = true,
+                    auditDecisions = emptyList(),
+                    auditProgressText = "Evaluando ${positions.size} activos en paralelo..."
+                )
+            }
             try {
                 val totalArs = computeTotalPortfolioArs(st).coerceAtLeast(1.0)
                 val safeMep = if (st.mep.precio > 0.0) st.mep.precio else 1200.0
-                val results = mutableListOf<AuditPositionDecision>()
+                val accumulated = mutableListOf<AuditPositionDecision>()
 
-                positions.forEachIndexed { idx, pos ->
-                    _uiState.update { it.copy(auditProgressText = "Evaluando ${pos.ticker} (${idx + 1}/${positions.size})...") }
-                    val isRf = pos.tipoActivo in listOf("BONO", "LETRA", "ON")
-                    val factor = if (isRf && pos.ultimoPrecio > 5.0) 0.01 else 1.0
-                    val rawVal = pos.cantidad * pos.ultimoPrecio * factor
-                    val inArs = if (pos.moneda == "USD") rawVal * safeMep else rawVal
-                    val weightPct = (inArs / totalArs) * 100.0
-
-                    val decision = PortfolioAuditEngine.evaluatePosition(
-                        position = pos,
-                        weightPct = weightPct,
-                        dumraufEnabled = st.settings.criteria.dumraufIamc,
-                        inflacionMensualCer = st.settings.inflacionMensualCer
-                    )
-                    results.add(decision)
-                    _uiState.update { it.copy(auditDecisions = results.toList()) }
+                positions.chunked(4).forEachIndexed { batchIdx, batch ->
+                    val batchResults = coroutineScope {
+                        batch.map { pos ->
+                            async(Dispatchers.Default) {
+                                val isRf = pos.tipoActivo in listOf("BONO", "LETRA", "ON")
+                                val factor = if (isRf && pos.ultimoPrecio > 5.0) 0.01 else 1.0
+                                val rawVal = pos.cantidad * pos.ultimoPrecio * factor
+                                val inArs = if (pos.moneda == "USD") rawVal * safeMep else rawVal
+                                val weightPct = (inArs / totalArs) * 100.0
+                                PortfolioAuditEngine.evaluatePosition(
+                                    position = pos,
+                                    weightPct = weightPct,
+                                    dumraufEnabled = st.settings.criteria.dumraufIamc,
+                                    inflacionMensualCer = st.settings.inflacionMensualCer
+                                )
+                            }
+                        }.awaitAll()
+                    }
+                    accumulated.addAll(batchResults)
+                    _uiState.update {
+                        it.copy(
+                            auditDecisions = accumulated.toList(),
+                            auditProgressText = "Lote ${batchIdx + 1}: ${accumulated.size}/${positions.size} activos auditados"
+                        )
+                    }
                 }
 
                 val health = PortfolioAuditEngine.computeHealth(
@@ -639,14 +687,14 @@ class MainViewModel(
                         creadoEn = Instant.now().toString(),
                         patrimonioArs = totalArs,
                         resumen = "Salubridad ${health.scoreTotal}/100 · ${health.diagnostico}",
-                        decisionesJson = results.joinToString("; ") { "${it.ticker}:${it.accion}" },
+                        decisionesJson = accumulated.joinToString("; ") { "${it.ticker}:${it.accion}" },
                         ejecutada = 0
                     )
                 )
                 _uiState.update {
                     it.copy(
                         isAuditing = false,
-                        auditProgressText = "Auditoría completada (${results.size} activos)",
+                        auditProgressText = "Auditoría completada (${accumulated.size} activos)",
                         healthReport = health
                     )
                 }
@@ -695,7 +743,6 @@ class MainViewModel(
             var comprasCount = 0
             var caucionOk = false
 
-            // FASE 1: Ventas primero (50% o 100%)
             selected.filter { it.accion == "ROTAR" }.forEach { d ->
                 val pos = dao.getPosition(pid, d.ticker) ?: return@forEach
                 val qty = pos.cantidad * (d.porcentajeEjecucion / 100.0)
@@ -719,7 +766,6 @@ class MainViewModel(
                 }
             }
 
-            // FASE 2: Saldo real actualizado + Compras de refuerzo
             selected.filter { it.accion == "REFORZAR" }.forEach { d ->
                 val pos = dao.getPosition(pid, d.ticker) ?: return@forEach
                 val avail = dao.getBalance(pid, pos.moneda)?.disponible ?: 0.0
@@ -747,7 +793,6 @@ class MainViewModel(
                 }
             }
 
-            // FASE 3: Caución del remanente en ARS (solo si hay TNA real de la última hora > 0%)
             if (caucionarRemanente) {
                 val liveTna = st.caucionCurve.effectiveTna1Dia()
                 val remainingArs = dao.getBalance(pid, "ARS")?.disponible ?: 0.0
@@ -790,11 +835,7 @@ class MainViewModel(
     fun updateCriteria(criteria: EvaluationCriteriaConfig) {
         securePrefs.saveCriteria(criteria)
         _uiState.update { st ->
-            val snap = securePrefs.getSnapshot()
-            val health = PortfolioAuditEngine.computeHealth(
-                st.positions, st.balances, st.cauciones, st.mep.precio, criteria.dumraufIamc
-            )
-            st.copy(settings = snap, healthReport = health)
+            recalcPortfolioMetrics(st.copy(settings = securePrefs.getSnapshot()))
         }
     }
 

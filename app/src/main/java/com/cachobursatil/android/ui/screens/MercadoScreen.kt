@@ -6,10 +6,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -60,6 +58,8 @@ import com.cachobursatil.android.ui.theme.TextSecondary
 import com.cachobursatil.android.ui.viewmodel.MainUiState
 import java.time.LocalDate
 
+private enum class MarketSubView { QUOTES, RADAR, ALERTS }
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MercadoScreen(
@@ -71,6 +71,8 @@ fun MercadoScreen(
     onDeleteAlert: (Long) -> Unit,
     onAnalyzeTicker: (String) -> Unit
 ) {
+    var subView by remember { mutableStateOf(MarketSubView.QUOTES) }
+    var showCaucionPanel by remember { mutableStateOf(false) }
     var showAlertDialog by remember { mutableStateOf(false) }
     var alertTicker by remember { mutableStateOf("") }
     var alertPrice by remember { mutableStateOf("") }
@@ -94,266 +96,277 @@ fun MercadoScreen(
         contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. MEP + Monitor de Caucion en Vivo (Regla estricta: 0,0% si no hay dato de la ultima hora)
+        // 1. Pildoras compactas superiores: MEP + Caucion TNA (0,0% si sin dato ultima hora)
         item {
-            CachoCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Pulso de Mercado", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = "MEP ${state.mep.fuente} · ${state.mep.actualizadoHora}",
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                    }
-                    IconButton(onClick = { onRefreshMarket(state.selectedCategory) }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Actualizar", tint = EmeraldGain)
-                    }
-                }
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Dólar MEP", style = MaterialTheme.typography.labelSmall)
-                        Text(
-                            text = if (state.mep.precio > 0.0) Formatters.ars(state.mep.precio) else "$ 0",
-                            style = TabularNumberStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
-                            color = TextPrimary
-                        )
-                    }
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Caución 1d (TNA)", style = MaterialTheme.typography.labelSmall)
-                        Text(
-                            text = Formatters.pct(freshTna1d),
-                            style = TabularNumberStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
-                            color = if (isLiveCaucion) EmeraldGain else AmberWarn
-                        )
-                        Text(
-                            text = if (isLiveCaucion) "En vivo · ${state.caucionCurve.actualizadoHora}" else "Sin dato en vivo (última hora)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (isLiveCaucion) EmeraldGain else AmberWarn,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
-
-        // 2. Calculadora y Monitor de Caucion 1-tap
-        item {
-            CachoCard {
-                SectionHeader(
-                    title = "Monitor de Caución (ARS)",
-                    subtitle = "Próximo finde: $weekendDays días (vence $weekendDate)"
-                )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 FlowRow(
+                    modifier = Modifier.weight(1f),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    SelectablePill("1 día", caucionDays == 1, { caucionDays = 1 })
-                    SelectablePill("Finde ($weekendDays d)", caucionDays == weekendDays, { caucionDays = weekendDays })
-                    SelectablePill("7 días", caucionDays == 7, { caucionDays = 7 })
-                    SelectablePill("30 días", caucionDays == 30, { caucionDays = 30 })
+                    SelectablePill(
+                        label = "MEP ${if (state.mep.precio > 0.0) Formatters.ars(state.mep.precio) else "$ 0"}",
+                        selected = true,
+                        onClick = { onRefreshMarket(state.selectedCategory) },
+                        accent = CyanAccent
+                    )
+                    SelectablePill(
+                        label = "Caución TNA ${Formatters.pct(freshTna1d)}",
+                        selected = showCaucionPanel,
+                        onClick = { showCaucionPanel = !showCaucionPanel },
+                        accent = if (isLiveCaucion) EmeraldGain else AmberWarn
+                    )
                 }
-
-                OutlinedTextField(
-                    value = caucionCapitalInput,
-                    onValueChange = { caucionCapitalInput = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                    label = { Text("Capital a caucionar (ARS)") },
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "TNA aplicada: ${Formatters.pct(effectiveTnaForDays)}",
-                            style = TabularNumberStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
-                            color = if (effectiveTnaForDays > 0.0) EmeraldGain else AmberWarn
-                        )
-                        Text(
-                            text = "Interés estimado: ${Formatters.ars(est.interesBruto)} · Final: ${Formatters.ars(est.montoFinal)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TextSecondary
-                        )
-                    }
-                    Button(
-                        onClick = {
-                            val cap = caucionCapitalInput.toDoubleOrNull() ?: 0.0
-                            onCreateCaucion(cap, effectiveTnaForDays, caucionDays)
-                        },
-                        enabled = effectiveTnaForDays > 0.0 && (caucionCapitalInput.toDoubleOrNull() ?: 0.0) > 0.0,
-                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldGain)
-                    ) {
-                        Text("Caucionar")
-                    }
+                IconButton(onClick = { onRefreshMarket(state.selectedCategory) }) {
+                    Icon(Icons.Default.Refresh, contentDescription = "Actualizar", tint = EmeraldGain)
                 }
             }
         }
 
-        // 3. Cotizaciones por Categoria
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionHeader("Cotizaciones en Vivo", "Tocá un activo para analizarlo en detalle")
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(AssetCategory.entries) { cat ->
-                        SelectablePill(
-                            label = cat.label,
-                            selected = cat == state.selectedCategory,
-                            onClick = { onRefreshMarket(cat) },
-                            accent = CyanAccent
-                        )
-                    }
-                }
-            }
-        }
-
-        if (state.isLoadingMarket) {
+        // 2. Monitor de Caucion desplegable al tocar la pildora
+        if (showCaucionPanel) {
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    CircularProgressIndicator(color = EmeraldGain)
-                }
-            }
-        } else {
-            items(state.quotes.take(20), key = { it.ticker }) { q ->
-                val chg = q.changePct ?: 0.0
-                val chgColor = if (chg >= 0.0) EmeraldGain else CrimsonLoss
-                CachoCard {
+                CachoCard(borderColor = if (isLiveCaucion) EmeraldGain.copy(alpha = 0.5f) else AmberWarn.copy(alpha = 0.5f)) {
+                    SectionHeader(
+                        title = "Monitor de Caución en Vivo (ARS)",
+                        subtitle = if (isLiveCaucion) "Tasa en vivo (${state.caucionCurve.actualizadoHora}) · Finde: $weekendDays d ($weekendDate)"
+                        else "Sin dato en vivo en la última hora (TNA = 0,0%)"
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        SelectablePill("1 día", caucionDays == 1, { caucionDays = 1 })
+                        SelectablePill("Finde ($weekendDays d)", caucionDays == weekendDays, { caucionDays = weekendDays })
+                        SelectablePill("7 días", caucionDays == 7, { caucionDays = 7 })
+                        SelectablePill("30 días", caucionDays == 30, { caucionDays = 30 })
+                    }
+                    OutlinedTextField(
+                        value = caucionCapitalInput,
+                        onValueChange = { caucionCapitalInput = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("Capital a caucionar (ARS)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "TNA aplicada: ${Formatters.pct(effectiveTnaForDays)}",
+                                style = TabularNumberStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                                color = if (effectiveTnaForDays > 0.0) EmeraldGain else AmberWarn
+                            )
+                            Text(
+                                text = "Interés: ${Formatters.ars(est.interesBruto)} · Final: ${Formatters.ars(est.montoFinal)}",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                val cap = caucionCapitalInput.toDoubleOrNull() ?: 0.0
+                                onCreateCaucion(cap, effectiveTnaForDays, caucionDays)
+                            },
+                            enabled = effectiveTnaForDays > 0.0 && (caucionCapitalInput.toDoubleOrNull() ?: 0.0) > 0.0,
+                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldGain)
+                        ) {
+                            Text("Caucionar")
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Chips horizontales unificados (Prototipo: CEDEARs, Acciones, Bonos, Letras, ONs, Radar Top 5, Alertas)
+        item {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(AssetCategory.entries) { cat ->
+                    SelectablePill(
+                        label = cat.label,
+                        selected = subView == MarketSubView.QUOTES && cat == state.selectedCategory,
+                        onClick = {
+                            subView = MarketSubView.QUOTES
+                            onRefreshMarket(cat)
+                        },
+                        accent = EmeraldGain
+                    )
+                }
+                item {
+                    SelectablePill(
+                        label = "Radar Top 5",
+                        selected = subView == MarketSubView.RADAR,
+                        onClick = {
+                            subView = MarketSubView.RADAR
+                            if (state.rankingItems.isEmpty()) onLoadRanking()
+                        },
+                        accent = CyanAccent
+                    )
+                }
+                item {
+                    SelectablePill(
+                        label = "Alertas (${state.alerts.size})",
+                        selected = subView == MarketSubView.ALERTS,
+                        onClick = { subView = MarketSubView.ALERTS },
+                        accent = AmberWarn
+                    )
+                }
+            }
+        }
+
+        when (subView) {
+            MarketSubView.QUOTES -> {
+                if (state.isLoadingMarket) {
+                    item {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            horizontalArrangement = Arrangement.Center
+                        ) { CircularProgressIndicator(color = EmeraldGain) }
+                    }
+                } else {
+                    items(state.quotes.take(25), key = { it.ticker }) { q ->
+                        val chg = q.changePct ?: 0.0
+                        val chgColor = if (chg >= 0.0) EmeraldGain else CrimsonLoss
+                        val alertMatch = state.alerts.firstOrNull { it.ticker.equals(q.ticker, true) }
+                        val inZone = alertMatch != null && q.price <= alertMatch.precioObjetivo
+
+                        CachoCard {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(q.ticker, style = MaterialTheme.typography.titleSmall)
-                                StatusBadge(q.moneda, CyanAccent)
-                                if (q.paridadPct != null && q.paridadPct > 104.0) {
-                                    StatusBadge("PAR >104%", CrimsonLoss)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(q.ticker, style = MaterialTheme.typography.titleMedium)
+                                        if (inZone) StatusBadge("EN ZONA", AmberWarn)
+                                        if (q.paridadPct != null && q.paridadPct > 104.0) StatusBadge("PAR >104%", CrimsonLoss)
+                                    }
+                                    Text(
+                                        text = "${q.category.label} · ${q.moneda}",
+                                        style = MaterialTheme.typography.bodySmall
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = if (q.moneda == "USD") Formatters.usd(q.price) else Formatters.ars(q.price),
+                                        style = TabularNumberStyle.copy(fontSize = 15.sp, fontWeight = FontWeight.Bold),
+                                        color = TextPrimary
+                                    )
+                                    val subMetric = if (q.paridadPct != null) {
+                                        "Paridad ${Formatters.pct(q.paridadPct)}"
+                                    } else {
+                                        Formatters.pct(chg, true)
+                                    }
+                                    Text(
+                                        text = subMetric,
+                                        style = TabularNumberStyle.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium),
+                                        color = if (q.paridadPct != null) TextSecondary else chgColor
+                                    )
+                                }
+                                TextButton(onClick = { onAnalyzeTicker(q.ticker) }) {
+                                    Text("Ver", color = EmeraldGain)
                                 }
                             }
-                            Text(
-                                text = "${if (q.moneda == "USD") Formatters.usd(q.price) else Formatters.ars(q.price)} · ${Formatters.pct(chg, true)}",
-                                style = TabularNumberStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                                color = chgColor
-                            )
-                        }
-                        TextButton(onClick = { onAnalyzeTicker(q.ticker) }) {
-                            Text("Analizar", color = EmeraldGain)
                         }
                     }
                 }
             }
-        }
 
-        // 4. Ranking Mensual CEDEARs y Radar Top 5
-        item {
-            CachoCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Ranking y Radar de Oportunidades", style = MaterialTheme.typography.titleMedium)
-                        Text("Rendimiento mensual y cercanía a soporte", style = MaterialTheme.typography.bodySmall)
-                    }
-                    OutlinedButton(
-                        onClick = onLoadRanking,
-                        enabled = !state.isLoadingRanking
-                    ) {
-                        Text(if (state.isLoadingRanking) "Cargando..." else "Explorar")
-                    }
-                }
-
-                state.rankingItems.take(5).forEach { item ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(item.ticker, style = MaterialTheme.typography.titleSmall)
-                                if (item.enZonaSoporte) StatusBadge("EN SOPORTE", EmeraldGain)
-                            }
-                            Text(
-                                text = "30d: ${Formatters.pct(item.monthlyReturnPct, true)} · ${item.megatendencia}",
-                                style = MaterialTheme.typography.bodySmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        item.soporte20dArs?.let { sup ->
-                            TextButton(onClick = {
-                                onAddAlert(item.ticker, "CEDEAR", "ARS", sup, "Soporte 20d")
-                            }) {
-                                Text("+ Alerta", color = CyanAccent)
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // 5. Alertas de Precio
-        item {
-            CachoCard {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    SectionHeader("Alertas de Precio", "Avisos al tocar zona objetivo")
-                    IconButton(onClick = { showAlertDialog = true }) {
-                        Icon(Icons.Default.AddAlert, contentDescription = "Nueva alerta", tint = CyanAccent)
-                    }
-                }
-
-                if (state.alerts.isEmpty()) {
-                    Text("Sin alertas activas.", style = MaterialTheme.typography.bodySmall)
-                } else {
-                    state.alerts.forEach { al ->
-                        val livePx = state.quotes.firstOrNull { it.ticker.equals(al.ticker, true) }?.price
-                        val inZone = livePx != null && livePx <= al.precioObjetivo
+            MarketSubView.RADAR -> {
+                item {
+                    CachoCard {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(al.ticker, style = MaterialTheme.typography.titleSmall)
-                                    if (inZone) StatusBadge("EN ZONA", EmeraldGain)
-                                }
-                                Text(
-                                    text = "Objetivo: ${Formatters.num(al.precioObjetivo, 2)} ${al.moneda}" +
-                                        if (al.nota.isNotBlank()) " · ${al.nota}" else "",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
+                            SectionHeader("Radar de Oportunidades Top 5", "Rendimiento 30d y cercanía a soporte")
+                            OutlinedButton(onClick = onLoadRanking, enabled = !state.isLoadingRanking) {
+                                Text(if (state.isLoadingRanking) "..." else "Actualizar")
                             }
-                            IconButton(onClick = { onDeleteAlert(al.id) }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Borrar", tint = CrimsonLoss)
+                        }
+                        if (state.rankingItems.isEmpty()) {
+                            Text("Tocá Actualizar para escanear los CEDEARs líderes.", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            state.rankingItems.take(5).forEach { item ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(item.ticker, style = MaterialTheme.typography.titleSmall)
+                                            if (item.enZonaSoporte) StatusBadge("EN ZONA", AmberWarn)
+                                        }
+                                        Text(
+                                            text = "30d: ${Formatters.pct(item.monthlyReturnPct, true)} · ${item.megatendencia}",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    item.soporte20dArs?.let { sup ->
+                                        TextButton(onClick = { onAddAlert(item.ticker, "CEDEAR", "ARS", sup, "Soporte 20d") }) {
+                                            Text("+ Alerta", color = CyanAccent)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            MarketSubView.ALERTS -> {
+                item {
+                    CachoCard {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            SectionHeader("Alertas de Precio", "Avisos al tocar precio objetivo")
+                            IconButton(onClick = { showAlertDialog = true }) {
+                                Icon(Icons.Default.AddAlert, contentDescription = "Nueva alerta", tint = CyanAccent)
+                            }
+                        }
+                        if (state.alerts.isEmpty()) {
+                            Text("Sin alertas activas.", style = MaterialTheme.typography.bodySmall)
+                        } else {
+                            state.alerts.forEach { al ->
+                                val livePx = state.quotes.firstOrNull { it.ticker.equals(al.ticker, true) }?.price
+                                val inZone = livePx != null && livePx <= al.precioObjetivo
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(al.ticker, style = MaterialTheme.typography.titleSmall)
+                                            if (inZone) StatusBadge("EN ZONA", AmberWarn)
+                                        }
+                                        Text(
+                                            text = "Objetivo: ${Formatters.num(al.precioObjetivo, 2)} ${al.moneda}" +
+                                                if (al.nota.isNotBlank()) " · ${al.nota}" else "",
+                                            style = MaterialTheme.typography.bodySmall
+                                        )
+                                    }
+                                    IconButton(onClick = { onDeleteAlert(al.id) }) {
+                                        Icon(Icons.Default.Delete, contentDescription = "Borrar", tint = CrimsonLoss)
+                                    }
+                                }
                             }
                         }
                     }
@@ -397,9 +410,7 @@ fun MercadoScreen(
                     alertPrice = ""
                     alertNote = ""
                     showAlertDialog = false
-                }) {
-                    Text("Guardar")
-                }
+                }) { Text("Guardar") }
             },
             dismissButton = {
                 TextButton(onClick = { showAlertDialog = false }) { Text("Cancelar") }
