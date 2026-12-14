@@ -1,37 +1,22 @@
 package com.cachobursatil.android.ui.screens
 
-import android.content.Intent
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,300 +26,256 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.cachobursatil.android.data.local.CaucionEntity
-import com.cachobursatil.android.data.local.PortfolioBalanceEntity
-import com.cachobursatil.android.data.local.PortfolioEntity
-import com.cachobursatil.android.data.local.PositionEntity
 import com.cachobursatil.android.domain.engine.FinancialRulesEngine
-import com.cachobursatil.android.ui.components.MetricPill
-import com.cachobursatil.android.ui.theme.AmberAlert
-import com.cachobursatil.android.ui.theme.CoralNegative
-import com.cachobursatil.android.ui.theme.EmeraldPositive
-import com.cachobursatil.android.ui.theme.HairlineBorder
-import com.cachobursatil.android.ui.theme.SlateCard
+import com.cachobursatil.android.ui.components.CachoCard
+import com.cachobursatil.android.ui.components.Formatters
+import com.cachobursatil.android.ui.components.SectionHeader
+import com.cachobursatil.android.ui.components.SelectablePill
+import com.cachobursatil.android.ui.components.StatusBadge
+import com.cachobursatil.android.ui.theme.AmberWarn
+import com.cachobursatil.android.ui.theme.CrimsonLoss
+import com.cachobursatil.android.ui.theme.CyanAccent
+import com.cachobursatil.android.ui.theme.EmeraldGain
 import com.cachobursatil.android.ui.theme.TabularNumberStyle
 import com.cachobursatil.android.ui.theme.TextPrimary
 import com.cachobursatil.android.ui.theme.TextSecondary
+import com.cachobursatil.android.ui.viewmodel.MainUiState
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CarterasScreen(
-    portfolios: List<PortfolioEntity>,
-    selectedPortfolioId: Long,
-    balances: List<PortfolioBalanceEntity>,
-    positions: List<PositionEntity>,
-    cauciones: List<CaucionEntity>,
-    mepPrice: Double,
+    state: MainUiState,
     onSelectPortfolio: (Long) -> Unit,
-    onCreatePortfolio: (nombre: String, objetivo: String, nota: String) -> Unit,
-    onUpdateBalances: (ars: Double, usd: Double) -> Unit,
-    onExecuteTrade: (
-        ticker: String,
-        tipoActivo: String,
-        lado: String,
-        cantidad: Double,
-        precio: Double,
-        moneda: String,
-        tir: Double?,
-        paridad: Double?
-    ) -> Unit,
-    onExportCsv: () -> String,
-    onLiquidarCaucion: (Long) -> Unit
+    onCreatePortfolio: (String, String, String) -> Unit,
+    onUpdateBalance: (String, Double) -> Unit,
+    onExecuteTrade: (String, String, String, Double, Double, String, Double?, Double?) -> Unit,
+    onLiquidarCaucion: (Long) -> Unit,
+    onExportCsv: () -> Unit,
+    onDismissCsv: () -> Unit
 ) {
-    val context = LocalContext.current
-    var menuExpanded by remember { mutableStateOf(false) }
-    var showCreateDialog by remember { mutableStateOf(false) }
+    var showNewPortfolio by remember { mutableStateOf(false) }
     var showBalanceDialog by remember { mutableStateOf(false) }
     var showTradeDialog by remember { mutableStateOf(false) }
+    var showStep1 by remember { mutableStateOf(false) }
 
-    val selectedPortfolio = portfolios.firstOrNull { it.id == selectedPortfolioId }
-    val arsBalance = balances.firstOrNull { it.moneda == "ARS" }?.disponible ?: 0.0
-    val usdBalance = balances.firstOrNull { it.moneda == "USD" }?.disponible ?: 0.0
-    val activeCauciones = cauciones.filter { it.estado == "ACTIVA" }
-    val caucionesArs = activeCauciones.filter { it.moneda == "ARS" }.sumOf { it.montoFinal }
+    var newPortName by remember { mutableStateOf("") }
+    var newPortGoal by remember { mutableStateOf("LARGO_PLAZO") }
 
-    val positionsArs = positions.sumOf { pos ->
-        val isRf = pos.tipoActivo in listOf("BONO", "LETRA", "ON")
-        val factor = if (isRf && pos.ultimoPrecio > 5.0) 0.01 else 1.0
-        val raw = pos.cantidad * pos.ultimoPrecio * factor
-        if (pos.moneda == "USD") raw * mepPrice else raw
-    }
+    var balMoneda by remember { mutableStateOf("ARS") }
+    var balMonto by remember { mutableStateOf("") }
 
-    val totalArs = arsBalance + caucionesArs + positionsArs + (usdBalance * mepPrice)
-    val totalUsd = if (mepPrice > 0.0) totalArs / mepPrice else 0.0
+    var trTicker by remember { mutableStateOf("") }
+    var trTipo by remember { mutableStateOf("CEDEAR") }
+    var trLado by remember { mutableStateOf("COMPRA") }
+    var trMoneda by remember { mutableStateOf("ARS") }
+    var trCant by remember { mutableStateOf("") }
+    var trPrecio by remember { mutableStateOf("") }
+    var trTir by remember { mutableStateOf("") }
+    var trParidad by remember { mutableStateOf("") }
 
-    val rentaVariable = positions.filter { it.tipoActivo == "CEDEAR" || it.tipoActivo == "ACCION" }
-    val soberanosLetras = positions.filter { it.tipoActivo == "BONO" || it.tipoActivo == "LETRA" }
-    val ons = positions.filter { it.tipoActivo == "ON" }
+    val arsCash = state.balances.firstOrNull { it.moneda == "ARS" }?.disponible ?: 0.0
+    val usdCash = state.balances.firstOrNull { it.moneda == "USD" }?.disponible ?: 0.0
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 1. Selector de carteras
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ExposedDropdownMenuBox(
-                    expanded = menuExpanded,
-                    onExpandedChange = { menuExpanded = !menuExpanded },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    OutlinedTextField(
-                        value = selectedPortfolio?.let { "${it.nombre} · ${it.objetivo.replace("_", " ")}" }
-                            ?: "Cartera Principal",
-                        onValueChange = {},
-                        readOnly = true,
-                        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = menuExpanded) },
-                        modifier = Modifier
-                            .menuAnchor()
-                            .fillMaxWidth()
-                    )
-                    ExposedDropdownMenu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false }
-                    ) {
-                        portfolios.forEach { p ->
-                            DropdownMenuItem(
-                                text = { Text("${p.nombre} (${p.objetivo.replace("_", " ")})") },
-                                onClick = {
-                                    onSelectPortfolio(p.id)
-                                    menuExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-                OutlinedButton(onClick = { showCreateDialog = true }) {
-                    Icon(Icons.Rounded.Add, contentDescription = "Nueva cartera")
-                }
-            }
-        }
-
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = SlateCard),
-                border = BorderStroke(1.dp, HairlineBorder)
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("Patrimonio total estimado", color = TextSecondary, fontSize = 12.sp)
-                    Text(
-                        text = "$${String.format("%,.0f", totalArs)} ARS",
-                        color = TextPrimary,
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
-                        style = TabularNumberStyle
-                    )
-                    Text(
-                        text = "USD ${String.format("%,.0f", totalUsd)} (MEP $${String.format("%,.0f", mepPrice)})",
-                        color = TextSecondary,
-                        fontSize = 13.sp,
-                        style = TabularNumberStyle
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        MetricPill("ARS disp.", "$${String.format("%,.0f", arsBalance)}", EmeraldPositive)
-                        MetricPill("USD disp.", "USD ${String.format("%,.0f", usdBalance)}", AmberAlert)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { showTradeDialog = true },
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPositive),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("+ Operar", fontWeight = FontWeight.SemiBold)
-                        }
-                        OutlinedButton(
-                            onClick = { showBalanceDialog = true },
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Saldos")
-                        }
-                        OutlinedButton(
-                            onClick = {
-                                val csv = onExportCsv()
-                                val intent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/csv"
-                                    putExtra(Intent.EXTRA_SUBJECT, "Cacho Bursátil - Cartera CSV")
-                                    putExtra(Intent.EXTRA_TEXT, csv)
-                                }
-                                context.startActivity(Intent.createChooser(intent, "Exportar cartera CSV"))
-                            }
-                        ) {
-                            Icon(Icons.Rounded.Share, contentDescription = "Exportar CSV")
-                        }
-                    }
-                }
-            }
-        }
-
-        if (rentaVariable.isNotEmpty()) {
-            item {
-                Text("Renta Variable (${rentaVariable.size})", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            }
-            items(rentaVariable, key = { "rv_${it.ticker}" }) { pos ->
-                val pnlPct = if (pos.precioPromedio > 0.0) {
-                    ((pos.ultimoPrecio - pos.precioPromedio) / pos.precioPromedio) * 100.0
-                } else 0.0
-                PositionRowCard(
-                    ticker = pos.ticker,
-                    subtitle = "${pos.tipoActivo} · Cant: ${String.format("%.2f", pos.cantidad)}",
-                    rightTop = "${if (pos.moneda == "USD") "USD " else "$"}${String.format("%,.2f", pos.ultimoPrecio)}",
-                    rightBottom = "${if (pnlPct >= 0) "+" else ""}${String.format("%.1f", pnlPct)}%",
-                    rightBottomColor = if (pnlPct >= 0) EmeraldPositive else CoralNegative,
-                    badge = null
-                )
-            }
-        }
-
-        if (soberanosLetras.isNotEmpty()) {
-            item {
-                Text("Bonos Soberanos y Letras (${soberanosLetras.size})", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            }
-            items(soberanosLetras, key = { "rf_${it.ticker}" }) { pos ->
-                val norm = FinancialRulesEngine.normalizeFixedIncomePair(pos.precioPromedio, pos.ultimoPrecio)
-                PositionRowCard(
-                    ticker = pos.ticker,
-                    subtitle = "${pos.tipoActivo} · VN: ${String.format("%,.0f", pos.cantidad)}",
-                    rightTop = "${if (pos.moneda == "USD") "USD " else "$"}${String.format("%,.2f", norm.ultimoPrecio100)}",
-                    rightBottom = pos.tir?.let { "TIR ${String.format("%.1f", it)}%" } ?: "Evaluar al vencimiento",
-                    rightBottomColor = TextSecondary,
-                    badge = null
-                )
-            }
-        }
-
-        if (ons.isNotEmpty()) {
-            item {
-                Text("Obligaciones Negociables (${ons.size})", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            }
-            items(ons, key = { "on_${it.ticker}" }) { pos ->
-                val overheated = FinancialRulesEngine.isOnParityOverheated(pos.paridad)
-                PositionRowCard(
-                    ticker = pos.ticker,
-                    subtitle = "ON · VN: ${String.format("%,.0f", pos.cantidad)}",
-                    rightTop = pos.paridad?.let { "Paridad ${String.format("%.1f", it)}%" }
-                        ?: "${if (pos.moneda == "USD") "USD " else "$"}${String.format("%,.2f", pos.ultimoPrecio)}",
-                    rightBottom = pos.tir?.let { "TIR ${String.format("%.1f", it)}%" } ?: "Renta fija corporativa",
-                    rightBottomColor = if (overheated) AmberAlert else TextSecondary,
-                    badge = if (overheated) "PARIDAD >104%" else null
-                )
-            }
-        }
-
-        item {
-            Spacer(Modifier.height(4.dp))
-            Text("Cauciones activas (${activeCauciones.size})", color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-        }
-
-        if (activeCauciones.isEmpty()) {
-            item {
-                Card(
+            CachoCard {
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = SlateCard),
-                    border = BorderStroke(1.dp, HairlineBorder)
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "No tenés cauciones activas. Podés cargar una en 1 toque desde el Monitor de Caución en Mercado.",
-                        color = TextSecondary,
-                        fontSize = 13.sp,
-                        modifier = Modifier.padding(14.dp)
-                    )
+                    SectionHeader("Mis Carteras", "Saldos y tenencias aislados por cartera")
+                    TextButton(onClick = { showNewPortfolio = true }) {
+                        Text("+ Nueva", color = EmeraldGain)
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    state.portfolios.forEach { p ->
+                        SelectablePill(
+                            label = p.nombre,
+                            selected = p.id == state.activePortfolioId,
+                            onClick = { onSelectPortfolio(p.id) }
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2. Saldos disponibles y acciones rapidas
+        item {
+            CachoCard {
+                Text("Liquidez disponible", style = MaterialTheme.typography.titleMedium)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Pesos (ARS)", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            text = Formatters.ars(arsCash),
+                            style = TabularNumberStyle.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                            color = EmeraldGain
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Dólares (USD)", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            text = Formatters.usd(usdCash),
+                            style = TabularNumberStyle.copy(fontSize = 18.sp, fontWeight = FontWeight.Bold),
+                            color = CyanAccent
+                        )
+                    }
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = { showTradeDialog = true },
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldGain)
+                    ) {
+                        Text("Registrar Operación")
+                    }
+                    OutlinedButton(onClick = { showBalanceDialog = true }) {
+                        Text("Editar Saldo")
+                    }
+                    OutlinedButton(onClick = onExportCsv) {
+                        Text("Exportar CSV")
+                    }
+                }
+            }
+        }
+
+        // 3. Paso 1: Propuesta de Cartera Inicial
+        item {
+            CachoCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Paso 1 · Cartera Inicial Sugerida", style = MaterialTheme.typography.titleMedium)
+                        Text("Distribución base núcleo + renta fija + caución", style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { showStep1 = !showStep1 }) {
+                        Text(if (showStep1) "Ocultar" else "Ver", color = CyanAccent)
+                    }
+                }
+                if (showStep1) {
+                    state.step1Proposal.forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${item.ticker} (${item.tipoActivo})", style = MaterialTheme.typography.titleSmall)
+                                Text(item.motivo, style = MaterialTheme.typography.bodySmall)
+                            }
+                            StatusBadge("${item.pesoPct}%", EmeraldGain)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Tenencias actuales
+        item {
+            SectionHeader("Posiciones en Cartera (${state.positions.size})", "Renta variable y renta fija")
+        }
+        if (state.positions.isEmpty()) {
+            item {
+                CachoCard {
+                    Text("Todavía no registraste posiciones en esta cartera.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         } else {
-            items(activeCauciones, key = { it.id }) { caucion ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.cardColors(containerColor = SlateCard),
-                    border = BorderStroke(1.dp, EmeraldPositive.copy(alpha = 0.4f))
-                ) {
+            items(state.positions, key = { "${it.portfolioId}_${it.ticker}" }) { pos ->
+                val isRf = pos.tipoActivo in listOf("BONO", "LETRA", "ON")
+                val norm = if (isRf) FinancialRulesEngine.normalizeFixedIncomePair(pos.precioPromedio, pos.ultimoPrecio) else null
+                val overheatedOn = pos.tipoActivo == "ON" && FinancialRulesEngine.isOnParityOverheated(pos.paridad)
+                CachoCard(borderColor = if (overheatedOn) CrimsonLoss else com.cachobursatil.android.ui.theme.BorderSubtle) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(14.dp),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(pos.ticker, style = MaterialTheme.typography.titleSmall)
+                            StatusBadge(pos.tipoActivo, CyanAccent)
+                            if (overheatedOn) StatusBadge("PAR >104%", CrimsonLoss)
+                        }
+                        Text(
+                            text = "${Formatters.num(pos.cantidad, 0)} u.",
+                            style = TabularNumberStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                            color = TextPrimary
+                        )
+                    }
+                    val detailLine = if (isRf && norm != null) {
+                        val par = pos.paridad?.let { " · Paridad ${Formatters.pct(it)}" } ?: ""
+                        val tir = pos.tir?.let { " · TIR ${Formatters.pct(it)}" } ?: ""
+                        "VN 100: ${Formatters.num(norm.ultimoPrecio100, 2)}$par$tir"
+                    } else {
+                        val pnl = if (pos.precioPromedio > 0.0) ((pos.ultimoPrecio - pos.precioPromedio) / pos.precioPromedio) * 100.0 else 0.0
+                        "Prom: ${Formatters.num(pos.precioPromedio, 2)} · Últ: ${Formatters.num(pos.ultimoPrecio, 2)} (${Formatters.pct(pnl, true)})"
+                    }
+                    Text(detailLine, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+            }
+        }
+
+        // 5. Cauciones activas
+        item {
+            SectionHeader("Cauciones", "Colocaciones activas y liquidadas")
+        }
+        if (state.cauciones.isEmpty()) {
+            item {
+                CachoCard {
+                    Text("No hay cauciones registradas.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        } else {
+            items(state.cauciones, key = { it.id }) { c ->
+                CachoCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("${Formatters.ars(c.capital)} · ${c.plazoDias}d", style = MaterialTheme.typography.titleSmall)
+                                StatusBadge(c.estado, if (c.estado == "ACTIVA") EmeraldGain else TextSecondary)
+                            }
                             Text(
-                                text = "Caución ${caucion.plazoDias}d · TNA ${String.format("%.1f", caucion.tna)}%",
-                                color = TextPrimary,
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 14.sp
-                            )
-                            Text(
-                                text = "A cobrar: $${String.format("%,.0f", caucion.montoFinal)} · Vence ${caucion.fechaVencimiento}",
-                                color = EmeraldPositive,
-                                fontSize = 12.sp,
-                                style = TabularNumberStyle
+                                text = "TNA ${Formatters.pct(c.tna)} · Vence ${c.fechaVencimiento} · Final ${Formatters.ars(c.montoFinal)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Button(
-                            onClick = { onLiquidarCaucion(caucion.id) },
-                            colors = ButtonDefaults.buttonColors(containerColor = EmeraldPositive)
-                        ) {
-                            Text("Liquidar", fontSize = 12.sp)
+                        if (c.estado == "ACTIVA") {
+                            TextButton(onClick = { onLiquidarCaucion(c.id) }) {
+                                Text("Liquidar", color = AmberWarn)
+                            }
                         }
                     }
                 }
@@ -342,76 +283,143 @@ fun CarterasScreen(
         }
     }
 
-    if (showTradeDialog) {
-        var ticker by remember { mutableStateOf("") }
-        var tipo by remember { mutableStateOf("CEDEAR") }
-        var lado by remember { mutableStateOf("COMPRA") }
-        var moneda by remember { mutableStateOf("ARS") }
-        var qtyTxt by remember { mutableStateOf("") }
-        var pxTxt by remember { mutableStateOf("") }
-        var paridadTxt by remember { mutableStateOf("") }
+    if (showNewPortfolio) {
+        AlertDialog(
+            onDismissRequest = { showNewPortfolio = false },
+            title = { Text("Nueva cartera") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = newPortName,
+                        onValueChange = { newPortName = it },
+                        label = { Text("Nombre (ej. Renta Fija USD)") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = newPortGoal,
+                        onValueChange = { newPortGoal = it },
+                        label = { Text("Objetivo") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onCreatePortfolio(newPortName, newPortGoal, "")
+                    newPortName = ""
+                    showNewPortfolio = false
+                }) { Text("Crear") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showNewPortfolio = false }) { Text("Cancelar") }
+            }
+        )
+    }
 
+    if (showBalanceDialog) {
+        AlertDialog(
+            onDismissRequest = { showBalanceDialog = false },
+            title = { Text("Actualizar saldo disponible") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SelectablePill("ARS", balMoneda == "ARS", { balMoneda = "ARS" })
+                        SelectablePill("USD", balMoneda == "USD", { balMoneda = "USD" }, CyanAccent)
+                    }
+                    OutlinedTextField(
+                        value = balMonto,
+                        onValueChange = { balMonto = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("Nuevo saldo en $balMoneda") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    onUpdateBalance(balMoneda, balMonto.toDoubleOrNull() ?: 0.0)
+                    balMonto = ""
+                    showBalanceDialog = false
+                }) { Text("Guardar") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showBalanceDialog = false }) { Text("Cancelar") }
+            }
+        )
+    }
+
+    if (showTradeDialog) {
         AlertDialog(
             onDismissRequest = { showTradeDialog = false },
             title = { Text("Registrar operación") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = lado == "COMPRA", onClick = { lado = "COMPRA" }, label = { Text("Compra") })
-                        FilterChip(selected = lado == "VENTA", onClick = { lado = "VENTA" }, label = { Text("Venta") })
-                        FilterChip(selected = moneda == "ARS", onClick = { moneda = if (moneda == "ARS") "USD" else "ARS" }, label = { Text(moneda) })
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SelectablePill("COMPRA", trLado == "COMPRA", { trLado = "COMPRA" }, EmeraldGain)
+                        SelectablePill("VENTA", trLado == "VENTA", { trLado = "VENTA" }, CrimsonLoss)
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("CEDEAR", "ACCION", "BONO", "ON").forEach { t ->
-                            FilterChip(selected = tipo == t, onClick = { tipo = t }, label = { Text(t, fontSize = 11.sp) })
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("CEDEAR", "ACCION", "BONO", "LETRA", "ON").forEach { t ->
+                            SelectablePill(t, trTipo == t, { trTipo = t }, CyanAccent)
                         }
                     }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        SelectablePill("ARS", trMoneda == "ARS", { trMoneda = "ARS" })
+                        SelectablePill("USD", trMoneda == "USD", { trMoneda = "USD" }, CyanAccent)
+                    }
                     OutlinedTextField(
-                        value = ticker,
-                        onValueChange = { ticker = it.uppercase().take(10) },
-                        label = { Text("Ticker (ej. NVDA, AL30, YMCQO)") },
+                        value = trTicker,
+                        onValueChange = { trTicker = it.uppercase() },
+                        label = { Text("Ticker (ej. SPY, AL30, YMCQO)") },
                         singleLine = true
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(
-                            value = qtyTxt,
-                            onValueChange = { qtyTxt = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                            label = { Text("Cantidad") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        OutlinedTextField(
-                            value = pxTxt,
-                            onValueChange = { pxTxt = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                            label = { Text("Precio") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
-                    if (tipo == "ON" || tipo == "BONO") {
-                        OutlinedTextField(
-                            value = paridadTxt,
-                            onValueChange = { paridadTxt = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                            label = { Text("Paridad % (opcional)") },
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            singleLine = true
-                        )
+                    OutlinedTextField(
+                        value = trCant,
+                        onValueChange = { trCant = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("Cantidad / Nominales") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = trPrecio,
+                        onValueChange = { trPrecio = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("Precio unitario") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+                    if (trTipo in listOf("BONO", "LETRA", "ON")) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = trTir,
+                                onValueChange = { trTir = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                label = { Text("TIR %") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            OutlinedTextField(
+                                value = trParidad,
+                                onValueChange = { trParidad = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                                label = { Text("Paridad %") },
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                Button(onClick = {
                     onExecuteTrade(
-                        ticker,
-                        tipo,
-                        lado,
-                        qtyTxt.toDoubleOrNull() ?: 0.0,
-                        pxTxt.toDoubleOrNull() ?: 0.0,
-                        moneda,
-                        null,
-                        paridadTxt.toDoubleOrNull()
+                        trTicker,
+                        trTipo,
+                        trLado,
+                        trCant.toDoubleOrNull() ?: 0.0,
+                        trPrecio.toDoubleOrNull() ?: 0.0,
+                        trMoneda,
+                        trTir.toDoubleOrNull(),
+                        trParidad.toDoubleOrNull()
                     )
                     showTradeDialog = false
                 }) { Text("Confirmar") }
@@ -422,123 +430,22 @@ fun CarterasScreen(
         )
     }
 
-    if (showCreateDialog) {
-        var name by remember { mutableStateOf("") }
-        var objetivo by remember { mutableStateOf("LARGO_PLAZO") }
+    if (state.exportedCsvPreview != null) {
         AlertDialog(
-            onDismissRequest = { showCreateDialog = false },
-            title = { Text("Nueva cartera") },
+            onDismissRequest = onDismissCsv,
+            title = { Text("Exportación CSV") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("Nombre (ej. Vacaciones, Jubilación)") },
-                        singleLine = true
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf("CORTO_PLAZO", "MEDIANO_PLAZO", "LARGO_PLAZO").forEach { obj ->
-                            FilterChip(
-                                selected = objetivo == obj,
-                                onClick = { objetivo = obj },
-                                label = { Text(obj.substringBefore("_"), fontSize = 11.sp) }
-                            )
-                        }
-                    }
-                }
+                OutlinedTextField(
+                    value = state.exportedCsvPreview,
+                    onValueChange = {},
+                    readOnly = true,
+                    maxLines = 10,
+                    modifier = Modifier.fillMaxWidth()
+                )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    onCreatePortfolio(name, objetivo, "")
-                    showCreateDialog = false
-                }) { Text("Crear") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) { Text("Cancelar") }
+                Button(onClick = onDismissCsv) { Text("Cerrar") }
             }
         )
-    }
-
-    if (showBalanceDialog) {
-        var arsTxt by remember { mutableStateOf(arsBalance.toLong().toString()) }
-        var usdTxt by remember { mutableStateOf(usdBalance.toLong().toString()) }
-        AlertDialog(
-            onDismissRequest = { showBalanceDialog = false },
-            title = { Text("Editar saldos disponibles") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(
-                        value = arsTxt,
-                        onValueChange = { arsTxt = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                        label = { Text("Saldo ARS") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true
-                    )
-                    OutlinedTextField(
-                        value = usdTxt,
-                        onValueChange = { usdTxt = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                        label = { Text("Saldo USD") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        singleLine = true
-                    )
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    onUpdateBalances(arsTxt.toDoubleOrNull() ?: 0.0, usdTxt.toDoubleOrNull() ?: 0.0)
-                    showBalanceDialog = false
-                }) { Text("Guardar") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showBalanceDialog = false }) { Text("Cancelar") }
-            }
-        )
-    }
-}
-
-@Composable
-private fun PositionRowCard(
-    ticker: String,
-    subtitle: String,
-    rightTop: String,
-    rightBottom: String,
-    rightBottomColor: androidx.compose.ui.graphics.Color,
-    badge: String?
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = SlateCard),
-        border = BorderStroke(1.dp, if (badge != null) AmberAlert else HairlineBorder)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(ticker, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    if (badge != null) {
-                        Surface(shape = RoundedCornerShape(6.dp), color = AmberAlert.copy(alpha = 0.2f)) {
-                            Text(
-                                text = badge,
-                                color = AmberAlert,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-                Text(subtitle, color = TextSecondary, fontSize = 12.sp)
-            }
-            Column(horizontalAlignment = Alignment.End) {
-                Text(rightTop, color = TextPrimary, fontWeight = FontWeight.SemiBold, style = TabularNumberStyle)
-                Text(rightBottom, color = rightBottomColor, fontSize = 12.sp, style = TabularNumberStyle)
-            }
-        }
     }
 }

@@ -1,5 +1,6 @@
 package com.cachobursatil.android.domain.engine
 
+import kotlin.math.ln
 import kotlin.math.sqrt
 
 data class TechnicalSnapshot(
@@ -7,6 +8,7 @@ data class TechnicalSnapshot(
     val currencyResolved: String,
     val lastClose: Double,
     val monthlyReturnPct: Double,
+    val annualizedVolatilityPct: Double,
     val rsi14: Double,
     val sma50: Double?,
     val sma200: Double?,
@@ -55,10 +57,7 @@ object TechnicalEngine {
         "WMT" to "Consumo Defensivo"
     )
 
-    fun isCoreEtf(ticker: String): Boolean {
-        val base = ticker.trim().uppercase().removeSuffix(".BA")
-        return base in coreEtfs
-    }
+    fun isCoreEtf(ticker: String): Boolean = ticker.trim().uppercase().removeSuffix(".BA") in coreEtfs
 
     fun getMegatrend(ticker: String): String {
         val base = ticker.trim().uppercase().removeSuffix(".BA")
@@ -121,6 +120,17 @@ object TechnicalEngine {
         return macdLine.last() - signalLine.last()
     }
 
+    fun computeAnnualizedVolatilityPct(closes: List<Double>): Double {
+        if (closes.size < 10) return 28.0
+        val logRets = (1 until closes.size).mapNotNull { i ->
+            if (closes[i] > 0.0 && closes[i - 1] > 0.0) ln(closes[i] / closes[i - 1]) else null
+        }
+        if (logRets.size < 5) return 28.0
+        val mean = logRets.average()
+        val variance = logRets.map { (it - mean) * (it - mean) }.average()
+        return (sqrt(variance) * sqrt(252.0) * 100.0).coerceIn(5.0, 150.0)
+    }
+
     fun analyzeSeries(
         ticker: String,
         currency: String,
@@ -132,6 +142,7 @@ object TechnicalEngine {
         val last = closes.lastOrNull() ?: 0.0
         val ref21 = if (closes.size > 21) closes[closes.size - 22] else closes.firstOrNull() ?: last
         val monthlyRet = if (ref21 > 0.0) ((last - ref21) / ref21) * 100.0 else 0.0
+        val volPct = computeAnnualizedVolatilityPct(closes)
         val rsi = computeRsi14(closes)
         val sma50 = computeSma(closes, 50)
         val sma200 = computeSma(closes, 200)
@@ -140,11 +151,9 @@ object TechnicalEngine {
         val recent20 = closes.takeLast(20)
         val mean20 = recent20.average()
         val std20 = sqrt(recent20.map { (it - mean20) * (it - mean20) }.average())
-        val upperBand = mean20 + 2.0 * std20
-        val lowerBand = mean20 - 2.0 * std20
         val bollinger = when {
-            last <= lowerBand -> "Sobreventa"
-            last >= upperBand -> "Sobrecompra"
+            last <= mean20 - 2.0 * std20 -> "Sobreventa"
+            last >= mean20 + 2.0 * std20 -> "Sobrecompra"
             else -> "Banda media"
         }
 
@@ -158,13 +167,8 @@ object TechnicalEngine {
         else if (rsi < 48.0) techPoints += 1
         else if (rsi > 72.0) techPoints -= 2
         else if (rsi > 62.0) techPoints -= 1
-
-        if (sma50 != null) {
-            if (last > sma50) techPoints += 1 else techPoints -= 1
-        }
-        if (sma200 != null) {
-            if (last > sma200) techPoints += 1 else techPoints -= 1
-        }
+        if (sma50 != null) techPoints += if (last > sma50) 1 else -1
+        if (sma200 != null) techPoints += if (last > sma200) 1 else -1
         if (macdHist > 0.0) techPoints += 1 else if (macdHist < 0.0) techPoints -= 1
 
         val (gaugeCode, gaugeLabel) = when {
@@ -182,6 +186,7 @@ object TechnicalEngine {
             currencyResolved = currency,
             lastClose = last,
             monthlyReturnPct = monthlyRet,
+            annualizedVolatilityPct = volPct,
             rsi14 = rsi,
             sma50 = sma50,
             sma200 = sma200,

@@ -25,6 +25,7 @@ abstract class CachoDatabase : RoomDatabase() {
     abstract fun portfolioDao(): PortfolioDao
     abstract fun alertsDao(): AlertsDao
     abstract fun customCatalogDao(): CustomCatalogDao
+    abstract fun newsDao(): NewsDao
 
     suspend fun ensureDefaultPortfolio() {
         val dao = portfolioDao()

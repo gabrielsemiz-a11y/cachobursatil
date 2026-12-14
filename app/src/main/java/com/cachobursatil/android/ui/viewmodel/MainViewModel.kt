@@ -1,13 +1,15 @@
 package com.cachobursatil.android.ui.viewmodel
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.cachobursatil.android.data.local.CachoDatabase
 import com.cachobursatil.android.data.local.CaucionEntity
-import com.cachobursatil.android.data.local.CustomAssetEntity
+import com.cachobursatil.android.data.local.NewsRagEntity
 import com.cachobursatil.android.data.local.PortfolioBalanceEntity
 import com.cachobursatil.android.data.local.PortfolioEntity
+import com.cachobursatil.android.data.local.PortfolioReviewEntity
 import com.cachobursatil.android.data.local.PositionEntity
 import com.cachobursatil.android.data.local.PriceAlertEntity
 import com.cachobursatil.android.data.remote.AssetAnalysisVerdict
@@ -19,56 +21,100 @@ import com.cachobursatil.android.data.remote.ConnectionTester
 import com.cachobursatil.android.data.remote.MarketApiClient
 import com.cachobursatil.android.data.remote.MarketQuote
 import com.cachobursatil.android.data.remote.MepSnapshot
+import com.cachobursatil.android.data.remote.NewsApiClient
+import com.cachobursatil.android.data.remote.PcSyncClient
 import com.cachobursatil.android.data.remote.RankingOpportunityItem
 import com.cachobursatil.android.data.remote.YahooFinanceClient
 import com.cachobursatil.android.data.security.AnalysisDepth
 import com.cachobursatil.android.data.security.AppSettingsSnapshot
 import com.cachobursatil.android.data.security.EvaluationCriteriaConfig
 import com.cachobursatil.android.data.security.SecurePrefsStore
+import com.cachobursatil.android.domain.engine.AuditPositionDecision
+import com.cachobursatil.android.domain.engine.BackupManager
 import com.cachobursatil.android.domain.engine.CaucionCalculator
+import com.cachobursatil.android.domain.engine.CommitteeEngine
+import com.cachobursatil.android.domain.engine.CommitteeFilter
+import com.cachobursatil.android.domain.engine.CommitteeReport
+import com.cachobursatil.android.domain.engine.PdfReportGenerator
+import com.cachobursatil.android.domain.engine.PortfolioAuditEngine
+import com.cachobursatil.android.domain.engine.PortfolioHealthReport
+import com.cachobursatil.android.domain.engine.Step1SuggestedAllocation
 import com.cachobursatil.android.domain.engine.TechnicalEngine
 import com.cachobursatil.android.domain.engine.TechnicalSnapshot
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flatMapLatest
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
+import java.time.temporal.ChronoUnit
 
-enum class MarketSubTab(val label: String) {
-    COTIZACIONES("Cotizaciones"),
-    RANKING("Ranking 30d"),
-    RADAR("Radar Top 5"),
-    ALERTAS("Alertas")
-}
-
-data class MarketUiState(
-    val subTab: MarketSubTab = MarketSubTab.COTIZACIONES,
+data class MainUiState(
+    // Mercado
+    val isLoadingMarket: Boolean = false,
+    val mep: MepSnapshot = MepSnapshot(0.0, "Pendiente", "--:--"),
+    val caucionCurve: CaucionCurveSnapshot = CaucionCurveSnapshot(
+        tna1Dia = 0.0,
+        curva = emptyList(),
+        fuente = "Sin dato en vivo (última hora)",
+        actualizadoHora = "--:--",
+        fetchedAtEpochMs = 0L
+    ),
     val selectedCategory: AssetCategory = AssetCategory.CEDEAR,
-    val searchQuery: String = "",
     val quotes: List<MarketQuote> = emptyList(),
     val rankingItems: List<RankingOpportunityItem> = emptyList(),
     val isLoadingRanking: Boolean = false,
-    val mep: MepSnapshot = MepSnapshot(1200.0, "Inicial", "--:--"),
-    val caucionCurve: CaucionCurveSnapshot = CaucionCurveSnapshot(24.0, emptyList(), "Inicial", "--:--"),
-    val isLoading: Boolean = false,
-    val statusMessage: String? = null
-)
+    val alerts: List<PriceAlertEntity> = emptyList(),
 
-data class AnalysisUiState(
-    val tickerInput: String = "MELI",
+    // Carteras
+    val portfolios: List<PortfolioEntity> = emptyList(),
+    val activePortfolioId: Long = 1L,
+    val balances: List<PortfolioBalanceEntity> = emptyList(),
+    val positions: List<PositionEntity> = emptyList(),
+    val cauciones: List<CaucionEntity> = emptyList(),
+    val step1Proposal: List<Step1SuggestedAllocation> = PortfolioAuditEngine.buildStep1Proposal(),
+    val exportedCsvPreview: String? = null,
+
+    // Auditoria Paso 2 & Paso 3
+    val isAuditing: Boolean = false,
+    val auditProgressText: String = "",
+    val auditDecisions: List<AuditPositionDecision> = emptyList(),
+    val healthReport: PortfolioHealthReport = PortfolioAuditEngine.computeHealth(
+        emptyList(), emptyList(), emptyList(), 1200.0, true
+    ),
+    val reviews: List<PortfolioReviewEntity> = emptyList(),
+
+    // Analisis & Comite 13 Leyendas & Noticias 3d & PDF
+    val analysisTickerInput: String = "NVDA",
     val isAnalyzing: Boolean = false,
-    val progressLabel: String = "",
-    val technical: TechnicalSnapshot? = null,
-    val verdict: AssetAnalysisVerdict? = null,
-    val errorMessage: String? = null
+    val technicalSnapshot: TechnicalSnapshot? = null,
+    val analysisVerdict: AssetAnalysisVerdict? = null,
+    val committeeFilter: CommitteeFilter = CommitteeFilter.TODAS,
+    val isRunningCommittee: Boolean = false,
+    val committeeReport: CommitteeReport? = null,
+    val recentNews: List<NewsRagEntity> = emptyList(),
+    val isRefreshingNews: Boolean = false,
+
+    // Ajustes & Backup & Sync
+    val settings: AppSettingsSnapshot = AppSettingsSnapshot(),
+    val connectionChecks: List<ConnectionCheckResult> = emptyList(),
+    val isTestingConnections: Boolean = false,
+    val pcSyncStatus: String = "",
+    val backupJsonExport: String = "",
+
+    // Mensajes
+    val snackbarMessage: String? = null
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -77,100 +123,135 @@ class MainViewModel(
     private val securePrefs: SecurePrefsStore,
     private val marketApiClient: MarketApiClient,
     private val yahooFinanceClient: YahooFinanceClient,
+    private val newsApiClient: NewsApiClient,
     private val cloudAiClient: CloudAiClient,
+    private val pcSyncClient: PcSyncClient,
     private val connectionTester: ConnectionTester
 ) : ViewModel() {
 
-    private val portfolioDao = database.portfolioDao()
-    private val alertsDao = database.alertsDao()
-    private val customCatalogDao = database.customCatalogDao()
+    private val _uiState = MutableStateFlow(
+        MainUiState(settings = securePrefs.getSnapshot())
+    )
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
-    private val _selectedPortfolioId = MutableStateFlow(1L)
-    val selectedPortfolioId: StateFlow<Long> = _selectedPortfolioId.asStateFlow()
-
-    val portfolios: StateFlow<List<PortfolioEntity>> = portfolioDao.observePortfolios()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    val balances: StateFlow<List<PortfolioBalanceEntity>> = _selectedPortfolioId
-        .flatMapLatest { pid -> portfolioDao.observeBalances(pid) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    val positions: StateFlow<List<PositionEntity>> = _selectedPortfolioId
-        .flatMapLatest { pid -> portfolioDao.observePositions(pid) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    val cauciones: StateFlow<List<CaucionEntity>> = _selectedPortfolioId
-        .flatMapLatest { pid -> portfolioDao.observeCauciones(pid) }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    val alerts: StateFlow<List<PriceAlertEntity>> = alertsDao.observeAlerts()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    val customAssets: StateFlow<List<CustomAssetEntity>> = customCatalogDao.observeCustomAssets()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    private val _settings = MutableStateFlow(securePrefs.getSnapshot())
-    val settings: StateFlow<AppSettingsSnapshot> = _settings.asStateFlow()
-
-    private val _marketState = MutableStateFlow(MarketUiState())
-    val marketState: StateFlow<MarketUiState> = _marketState.asStateFlow()
-
-    private val _analysisState = MutableStateFlow(AnalysisUiState())
-    val analysisState: StateFlow<AnalysisUiState> = _analysisState.asStateFlow()
-
-    private val _connectionResults = MutableStateFlow<List<ConnectionCheckResult>>(emptyList())
-    val connectionResults: StateFlow<List<ConnectionCheckResult>> = _connectionResults.asStateFlow()
-
-    private val _isTestingConnections = MutableStateFlow(false)
-    val isTestingConnections: StateFlow<Boolean> = _isTestingConnections.asStateFlow()
-
-    private val _toastMessage = MutableStateFlow<String?>(null)
-    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
-
-    private var marketJob: Job? = null
-    private var rankingJob: Job? = null
+    private val activePortfolioIdFlow = MutableStateFlow(1L)
     private var analysisJob: Job? = null
+    private var committeeJob: Job? = null
+    private var auditJob: Job? = null
 
     init {
+        observeDatabase()
         refreshMarket()
+        refreshNews(null)
     }
 
-    fun clearToast() {
-        _toastMessage.value = null
+    private fun observeDatabase() {
+        val pDao = database.portfolioDao()
+        viewModelScope.launch {
+            pDao.observePortfolios().collect { list ->
+                val currentId = activePortfolioIdFlow.value
+                val validId = if (list.any { it.id == currentId }) currentId else list.firstOrNull()?.id ?: 1L
+                if (validId != currentId) activePortfolioIdFlow.value = validId
+                _uiState.update { it.copy(portfolios = list, activePortfolioId = validId) }
+            }
+        }
+        viewModelScope.launch {
+            activePortfolioIdFlow.flatMapLatest { pDao.observeBalances(it) }.collect { bal ->
+                _uiState.update { st ->
+                    val health = PortfolioAuditEngine.computeHealth(
+                        st.positions, bal, st.cauciones, st.mep.precio, st.settings.criteria.dumraufIamc
+                    )
+                    st.copy(balances = bal, healthReport = health)
+                }
+            }
+        }
+        viewModelScope.launch {
+            activePortfolioIdFlow.flatMapLatest { pDao.observePositions(it) }.collect { pos ->
+                _uiState.update { st ->
+                    val health = PortfolioAuditEngine.computeHealth(
+                        pos, st.balances, st.cauciones, st.mep.precio, st.settings.criteria.dumraufIamc
+                    )
+                    st.copy(positions = pos, healthReport = health)
+                }
+            }
+        }
+        viewModelScope.launch {
+            activePortfolioIdFlow.flatMapLatest { pDao.observeCauciones(it) }.collect { cauc ->
+                _uiState.update { st ->
+                    val health = PortfolioAuditEngine.computeHealth(
+                        st.positions, st.balances, cauc, st.mep.precio, st.settings.criteria.dumraufIamc
+                    )
+                    st.copy(cauciones = cauc, healthReport = health)
+                }
+            }
+        }
+        viewModelScope.launch {
+            activePortfolioIdFlow.flatMapLatest { pDao.observeReviews(it) }.collect { rev ->
+                _uiState.update { it.copy(reviews = rev) }
+            }
+        }
+        viewModelScope.launch {
+            database.alertsDao().observeAlerts().collect { alerts ->
+                _uiState.update { it.copy(alerts = alerts) }
+            }
+        }
+        viewModelScope.launch {
+            database.newsDao().observeRecentNews().collect { news ->
+                val onlyFresh = news.filter { NewsApiClient.isWithinDays(it.publicadaEn, 3L) }
+                _uiState.update { it.copy(recentNews = onlyFresh) }
+            }
+        }
+    }
+
+    fun clearSnackbar() {
+        _uiState.update { it.copy(snackbarMessage = null) }
+    }
+
+    fun postMessage(msg: String) {
+        _uiState.update { it.copy(snackbarMessage = msg) }
     }
 
     fun selectPortfolio(portfolioId: Long) {
-        _selectedPortfolioId.value = portfolioId
+        activePortfolioIdFlow.value = portfolioId
+        _uiState.update { it.copy(activePortfolioId = portfolioId, auditDecisions = emptyList()) }
     }
 
     fun createPortfolio(nombre: String, objetivo: String, nota: String) {
-        val cleanName = nombre.trim()
-        if (cleanName.isEmpty()) return
+        val clean = nombre.trim()
+        if (clean.isEmpty()) {
+            postMessage("Ingresá un nombre para la cartera")
+            return
+        }
         viewModelScope.launch {
             val now = Instant.now().toString()
-            val newId = portfolioDao.insertPortfolio(
+            val dao = database.portfolioDao()
+            val id = dao.insertPortfolio(
                 PortfolioEntity(
-                    nombre = cleanName,
-                    objetivo = objetivo,
+                    nombre = clean,
+                    objetivo = objetivo.ifBlank { "LARGO_PLAZO" },
                     nota = nota.trim(),
                     creadoEn = now,
                     actualizadoEn = now
                 )
             )
-            portfolioDao.upsertBalance(PortfolioBalanceEntity(newId, "ARS", 0.0, now))
-            portfolioDao.upsertBalance(PortfolioBalanceEntity(newId, "USD", 0.0, now))
-            _selectedPortfolioId.value = newId
-            _toastMessage.value = "Cartera '$cleanName' creada"
+            dao.upsertBalance(PortfolioBalanceEntity(id, "ARS", 0.0, now))
+            dao.upsertBalance(PortfolioBalanceEntity(id, "USD", 0.0, now))
+            selectPortfolio(id)
+            postMessage("Cartera '$clean' creada")
         }
     }
 
-    fun updateBalances(ars: Double, usd: Double) {
+    fun updateBalance(moneda: String, nuevoMonto: Double) {
+        if (nuevoMonto < 0.0) {
+            postMessage("El saldo no puede ser negativo")
+            return
+        }
         viewModelScope.launch {
-            val pid = _selectedPortfolioId.value
-            val now = Instant.now().toString()
-            portfolioDao.upsertBalance(PortfolioBalanceEntity(pid, "ARS", ars.coerceAtLeast(0.0), now))
-            portfolioDao.upsertBalance(PortfolioBalanceEntity(pid, "USD", usd.coerceAtLeast(0.0), now))
-            _toastMessage.value = "Saldos actualizados"
+            val pid = activePortfolioIdFlow.value
+            database.portfolioDao().upsertBalance(
+                PortfolioBalanceEntity(pid, moneda.uppercase(), nuevoMonto, Instant.now().toString())
+            )
+            postMessage("Saldo $moneda actualizado")
         }
     }
 
@@ -186,61 +267,45 @@ class MainViewModel(
     ) {
         viewModelScope.launch {
             try {
-                val neto = portfolioDao.executeTradeAtomic(
-                    portfolioId = _selectedPortfolioId.value,
+                val fee = _uiState.value.settings.simFeePct
+                val neto = database.portfolioDao().executeTradeAtomic(
+                    portfolioId = activePortfolioIdFlow.value,
                     ticker = ticker,
                     tipoActivo = tipoActivo,
                     lado = lado,
                     cantidad = cantidad,
                     precioUnitario = precioUnitario,
                     moneda = moneda,
-                    feePct = _settings.value.simFeePct,
+                    feePct = fee,
                     tir = tir,
                     paridad = paridad,
                     nowIso = Instant.now().toString()
                 )
-                _toastMessage.value = "${lado.uppercase()} ${ticker.uppercase()} registrada ($moneda ${String.format("%,.0f", neto)})"
-            } catch (error: Exception) {
-                _toastMessage.value = error.message ?: "No se pudo registrar la operación"
+                postMessage("$lado de ${ticker.uppercase()} registrada (${String.format("%,.0f", neto)} $moneda)")
+            } catch (e: Exception) {
+                postMessage(e.message ?: "No se pudo registrar la operación")
             }
         }
     }
 
-    fun buildPortfolioCsv(): String {
-        val pName = portfolios.value.firstOrNull { it.id == _selectedPortfolioId.value }?.nombre ?: "Cartera"
-        val sb = StringBuilder()
-        sb.appendLine("Cartera,Seccion,Ticker,Tipo,Moneda,Cantidad,PrecioPromedio,UltimoPrecio,Estado")
-        balances.value.forEach { b ->
-            sb.appendLine("$pName,SALDO,EFECTIVO,EFECTIVO,${b.moneda},1,${b.disponible},${b.disponible},DISPONIBLE")
-        }
-        positions.value.forEach { pos ->
-            sb.appendLine("$pName,POSICION,${pos.ticker},${pos.tipoActivo},${pos.moneda},${pos.cantidad},${pos.precioPromedio},${pos.ultimoPrecio},ACTIVA")
-        }
-        cauciones.value.filter { it.estado == "ACTIVA" }.forEach { c ->
-            sb.appendLine("$pName,CAUCION,CAUCION_${c.plazoDias}D,CAUCION,${c.moneda},${c.capital},${c.tna},${c.montoFinal},${c.fechaVencimiento}")
-        }
-        return sb.toString()
-    }
-
     fun createCaucion(capital: Double, tna: Double, dias: Int, moneda: String = "ARS") {
         viewModelScope.launch {
-            val start = LocalDate.now()
-            val est = CaucionCalculator.estimate(capital = capital, tna = tna, dias = dias, startDate = start)
             try {
-                portfolioDao.createCaucionAtomic(
-                    portfolioId = _selectedPortfolioId.value,
+                val est = CaucionCalculator.estimate(capital, tna, dias)
+                database.portfolioDao().createCaucionAtomic(
+                    portfolioId = activePortfolioIdFlow.value,
                     moneda = moneda,
-                    capital = est.capital,
-                    tna = est.tna,
-                    plazoDias = est.dias,
-                    fechaInicio = start.toString(),
+                    capital = capital,
+                    tna = tna,
+                    plazoDias = dias,
+                    fechaInicio = LocalDate.now().toString(),
                     fechaVencimiento = est.fechaVencimiento.toString(),
                     montoFinal = est.montoFinal,
                     nowIso = Instant.now().toString()
                 )
-                _toastMessage.value = "Caución cargada a ${est.dias}d (${String.format("%.1f", est.tna)}% TNA)"
-            } catch (error: Exception) {
-                _toastMessage.value = error.message ?: "No se pudo cargar la caución"
+                postMessage("Caución a $dias días colocada (TNA ${String.format("%.1f", tna)}%)")
+            } catch (e: Exception) {
+                postMessage(e.message ?: "No se pudo colocar la caución")
             }
         }
     }
@@ -248,313 +313,587 @@ class MainViewModel(
     fun liquidarCaucion(caucionId: Long) {
         viewModelScope.launch {
             try {
-                val amount = portfolioDao.liquidarCaucionAtomic(caucionId, Instant.now().toString())
-                _toastMessage.value = "Caución liquidada: +$${String.format("%,.0f", amount)}"
-            } catch (error: Exception) {
-                _toastMessage.value = error.message ?: "Error al liquidar caución"
+                val finalAmt = database.portfolioDao().liquidarCaucionAtomic(
+                    caucionId = caucionId,
+                    nowIso = Instant.now().toString()
+                )
+                postMessage("Caución liquidada (+${String.format("%,.0f", finalAmt)})")
+            } catch (e: Exception) {
+                postMessage(e.message ?: "No se pudo liquidar la caución")
             }
         }
     }
 
-    fun savePriceAlert(ticker: String, objetivo: Double, tipoActivo: String = "CEDEAR", moneda: String = "ARS", nota: String = "") {
-        val tk = ticker.trim().uppercase()
-        if (tk.isEmpty() || objetivo <= 0.0) return
+    fun exportPositionsCsv() {
+        val st = _uiState.value
+        val sb = StringBuilder()
+        sb.appendLine("ticker,tipo_activo,moneda,cantidad,precio_promedio,ultimo_precio,tir,paridad")
+        st.positions.forEach { p ->
+            sb.appendLine("${p.ticker},${p.tipoActivo},${p.moneda},${p.cantidad},${p.precioPromedio},${p.ultimoPrecio},${p.tir ?: ""},${p.paridad ?: ""}")
+        }
+        _uiState.update { it.copy(exportedCsvPreview = sb.toString()) }
+        postMessage("CSV de cartera listo para copiar")
+    }
+
+    fun dismissCsvPreview() {
+        _uiState.update { it.copy(exportedCsvPreview = null) }
+    }
+
+    fun refreshMarket(category: AssetCategory = _uiState.value.selectedCategory) {
         viewModelScope.launch {
-            val existing = alertsDao.getAlertByTicker(tk)
-            alertsDao.insertAlert(
+            _uiState.update { it.copy(isLoadingMarket = true, selectedCategory = category) }
+            val (mep, curve, quotes) = coroutineScope {
+                val mepDef = async { marketApiClient.fetchMep(_uiState.value.settings.defaultTcMep) }
+                val caucDef = async { marketApiClient.fetchCaucionCurve() }
+                val quotesDef = async { marketApiClient.fetchQuotes(category) }
+                Triple(mepDef.await(), caucDef.await(), quotesDef.await())
+            }
+            val nowIso = Instant.now().toString()
+            quotes.forEach { q ->
+                database.portfolioDao().updateMarketPriceForTicker(q.ticker, q.price, nowIso)
+            }
+            _uiState.update { st ->
+                st.copy(
+                    isLoadingMarket = false,
+                    mep = mep,
+                    caucionCurve = curve,
+                    quotes = quotes
+                )
+            }
+        }
+    }
+
+    fun loadRankingAndRadar() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingRanking = true) }
+            val cedears = marketApiClient.fetchQuotes(AssetCategory.CEDEAR).take(10)
+            val evaluated = coroutineScope {
+                cedears.map { q ->
+                    async {
+                        val series = yahooFinanceClient.fetchDailySeries(q.ticker)
+                        if (series != null) {
+                            val tech = TechnicalEngine.analyzeSeries(q.ticker, series.currency, series.closes, series.lows, series.highs)
+                            val supportArs = if (tech.lastClose > 0.0) q.price * (tech.soporte20d / tech.lastClose) else q.price
+                            val nearSupport = q.price <= supportArs * 1.03 || tech.rsi14 <= 42.0
+                            RankingOpportunityItem(
+                                ticker = q.ticker,
+                                priceArs = q.price,
+                                monthlyReturnPct = tech.monthlyReturnPct,
+                                rsi14 = tech.rsi14,
+                                soporte20dArs = supportArs,
+                                enZonaSoporte = nearSupport,
+                                megatendencia = tech.megatendencia
+                            )
+                        } else {
+                            RankingOpportunityItem(
+                                ticker = q.ticker,
+                                priceArs = q.price,
+                                monthlyReturnPct = q.changePct ?: 0.0,
+                                rsi14 = null,
+                                soporte20dArs = null,
+                                enZonaSoporte = false,
+                                megatendencia = TechnicalEngine.getMegatrend(q.ticker)
+                            )
+                        }
+                    }
+                }.awaitAll()
+            }.sortedByDescending { it.monthlyReturnPct }
+
+            _uiState.update { it.copy(isLoadingRanking = false, rankingItems = evaluated) }
+        }
+    }
+
+    fun addPriceAlert(ticker: String, tipoActivo: String, moneda: String, precioObjetivo: Double, nota: String = "") {
+        val clean = ticker.trim().uppercase()
+        if (clean.isEmpty() || precioObjetivo <= 0.0) {
+            postMessage("Ingresá ticker y precio objetivo válido")
+            return
+        }
+        viewModelScope.launch {
+            database.alertsDao().insertAlert(
                 PriceAlertEntity(
-                    id = existing?.id ?: 0,
                     creadoEn = Instant.now().toString(),
-                    ticker = tk,
+                    ticker = clean,
                     tipoActivo = tipoActivo,
                     moneda = moneda,
-                    precioObjetivo = objetivo,
-                    nota = nota
+                    precioObjetivo = precioObjetivo,
+                    nota = nota.trim()
                 )
             )
-            _toastMessage.value = "Alerta guardada para $tk en $${String.format("%,.2f", objetivo)}"
+            postMessage("Alerta creada para $clean")
         }
     }
 
     fun deletePriceAlert(alertId: Long) {
         viewModelScope.launch {
-            alertsDao.deleteAlert(alertId)
-            _toastMessage.value = "Alerta eliminada"
+            database.alertsDao().deleteAlert(alertId)
+            postMessage("Alerta eliminada")
         }
     }
 
-    fun addCustomAsset(ticker: String, nombre: String, tipoActivo: String, moneda: String) {
-        val tk = ticker.trim().uppercase()
-        if (tk.isEmpty()) return
-        viewModelScope.launch {
-            customCatalogDao.upsertCustomAsset(
-                CustomAssetEntity(
-                    ticker = tk,
-                    nombre = nombre.trim().ifBlank { tk },
-                    tipoActivo = tipoActivo,
-                    moneda = moneda,
-                    creadoEn = Instant.now().toString()
-                )
-            )
-            _toastMessage.value = "Activo $tk agregado al catálogo"
-        }
-    }
-
-    fun selectMarketSubTab(subTab: MarketSubTab) {
-        _marketState.update { it.copy(subTab = subTab) }
-        if ((subTab == MarketSubTab.RANKING || subTab == MarketSubTab.RADAR) &&
-            _marketState.value.rankingItems.isEmpty() && !_marketState.value.isLoadingRanking
-        ) {
-            refreshRankingAndRadar()
-        }
-    }
-
-    fun selectCategory(category: AssetCategory) {
-        _marketState.update { it.copy(selectedCategory = category) }
-        refreshMarket(onlyQuotes = true)
-    }
-
-    fun updateSearchQuery(query: String) {
-        _marketState.update { it.copy(searchQuery = query) }
-    }
-
-    fun refreshMarket(onlyQuotes: Boolean = false) {
-        marketJob?.cancel()
-        marketJob = viewModelScope.launch {
-            val currentSettings = _settings.value
-            val category = _marketState.value.selectedCategory
-            _marketState.update { it.copy(isLoading = true, statusMessage = null) }
-            try {
-                val quotes = marketApiClient.fetchQuotes(category)
-                val now = Instant.now().toString()
-                quotes.forEach { q ->
-                    portfolioDao.updateMarketPriceForTicker(q.ticker, q.price, now)
-                }
-                if (onlyQuotes) {
-                    _marketState.update {
-                        it.copy(
-                            quotes = quotes,
-                            isLoading = false,
-                            statusMessage = if (quotes.isEmpty()) "Sin datos en vivo para ${category.label}" else null
-                        )
-                    }
-                } else {
-                    val mep = marketApiClient.fetchMep(currentSettings.defaultTcMep)
-                    val curve = marketApiClient.fetchCaucionCurve(currentSettings.caucionTnaManual)
-                    _marketState.update {
-                        it.copy(
-                            quotes = quotes,
-                            mep = mep,
-                            caucionCurve = curve,
-                            isLoading = false,
-                            statusMessage = if (quotes.isEmpty()) "Revisá tu conexión a internet" else null
-                        )
-                    }
-                }
-            } catch (_: Exception) {
-                _marketState.update {
-                    it.copy(isLoading = false, statusMessage = "Error actualizando mercado")
-                }
-            }
-        }
-    }
-
-    fun refreshRankingAndRadar() {
-        rankingJob?.cancel()
-        rankingJob = viewModelScope.launch {
-            _marketState.update { it.copy(isLoadingRanking = true) }
-            val coreTickers = listOf("NVDA", "MELI", "MSFT", "GOOGL", "AAPL", "AMZN", "META", "SPY", "QQQ", "VIST")
-            val liveMap = marketApiClient.fetchQuotes(AssetCategory.CEDEAR).associateBy { it.ticker }
-            val items = mutableListOf<RankingOpportunityItem>()
-            for (tk in coreTickers) {
-                val series = yahooFinanceClient.fetchDailySeries(tk) ?: continue
-                val snap = TechnicalEngine.analyzeSeries(tk, series.currency, series.closes, series.lows, series.highs)
-                val liveArs = liveMap[tk]?.price ?: snap.lastClose
-                val ratioArs = if (snap.lastClose > 0.0 && liveMap[tk] != null) liveArs / snap.lastClose else 1.0
-                val soporteArs = snap.soporte20d * ratioArs
-                val enZona = liveArs <= soporteArs * 1.04
-                items.add(
-                    RankingOpportunityItem(
-                        ticker = tk,
-                        priceArs = liveArs,
-                        monthlyReturnPct = snap.monthlyReturnPct,
-                        rsi14 = snap.rsi14,
-                        soporte20dArs = soporteArs,
-                        enZonaSoporte = enZona,
-                        megatendencia = snap.megatendencia
-                    )
-                )
-            }
-            _marketState.update {
-                it.copy(
-                    rankingItems = items.sortedByDescending { item -> item.monthlyReturnPct },
-                    isLoadingRanking = false
-                )
-            }
-        }
-    }
+    // --- ANALISIS & COMITE 13 LEYENDAS & NOTICIAS 3D & PDF ---
 
     fun updateAnalysisTicker(ticker: String) {
-        _analysisState.update { it.copy(tickerInput = ticker.uppercase().take(12)) }
+        _uiState.update { it.copy(analysisTickerInput = ticker.uppercase()) }
     }
 
-    fun analyzeTicker(tickerOverride: String? = null) {
-        val target = (tickerOverride ?: _analysisState.value.tickerInput).trim().uppercase()
-        if (target.isEmpty()) return
+    fun selectCommitteeFilter(filter: CommitteeFilter) {
+        _uiState.update { it.copy(committeeFilter = filter) }
+    }
+
+    fun stopAnalysis() {
+        analysisJob?.cancel()
+        analysisJob = null
+        _uiState.update { it.copy(isAnalyzing = false) }
+        postMessage("Análisis detenido")
+    }
+
+    fun stopCommittee() {
+        committeeJob?.cancel()
+        committeeJob = null
+        _uiState.update { it.copy(isRunningCommittee = false) }
+        postMessage("Comité detenido")
+    }
+
+    fun runAssetAnalysis(tickerOverride: String? = null) {
+        val ticker = (tickerOverride ?: _uiState.value.analysisTickerInput).trim().uppercase()
+        if (ticker.isEmpty()) {
+            postMessage("Ingresá un ticker para analizar")
+            return
+        }
         analysisJob?.cancel()
         analysisJob = viewModelScope.launch {
-            _analysisState.update {
+            _uiState.update {
                 it.copy(
-                    tickerInput = target,
+                    analysisTickerInput = ticker,
                     isAnalyzing = true,
-                    progressLabel = "Descargando historial técnico de $target...",
-                    errorMessage = null
+                    analysisVerdict = null,
+                    committeeReport = null
                 )
             }
             try {
-                val series = yahooFinanceClient.fetchDailySeries(target)
-                if (series == null || series.closes.isEmpty()) {
-                    _analysisState.update {
-                        it.copy(
-                            isAnalyzing = false,
-                            progressLabel = "",
-                            errorMessage = "No se encontró historial para $target. Probá con otro ticker (ej. MELI, NVDA, SPY)."
-                        )
-                    }
+                val series = yahooFinanceClient.fetchDailySeries(ticker)
+                if (series == null) {
+                    _uiState.update { it.copy(isAnalyzing = false) }
+                    postMessage("No se encontró serie histórica para $ticker")
                     return@launch
                 }
-
-                val technical = TechnicalEngine.analyzeSeries(
-                    ticker = target,
+                val tech = TechnicalEngine.analyzeSeries(
+                    ticker = ticker,
                     currency = series.currency,
                     closes = series.closes,
                     lows = series.lows,
                     highs = series.highs
                 )
-                _analysisState.update {
-                    it.copy(
-                        technical = technical,
-                        progressLabel = "Generando diagnóstico de inversión..."
-                    )
+                _uiState.update { it.copy(technicalSnapshot = tech) }
+
+                val headlines = if (_uiState.value.settings.criteria.noticiasRecientes3d) {
+                    val freshNews = newsApiClient.fetchRecentNews(ticker, 3L)
+                    if (freshNews.isNotEmpty()) {
+                        database.newsDao().insertNewsBatch(freshNews)
+                    }
+                    freshNews.map { it.titulo }
+                } else {
+                    emptyList()
                 }
 
-                val snap = _settings.value
-                val weightPct = computeRelativeWeightPct(target)
+                val st = _uiState.value
+                val totalArs = computeTotalPortfolioArs(st)
+                val posWeight = st.positions.firstOrNull { it.ticker.equals(ticker, true) }?.let { pos ->
+                    if (totalArs > 0.0) {
+                        val safeMep = if (st.mep.precio > 0.0) st.mep.precio else 1200.0
+                        val raw = pos.cantidad * pos.ultimoPrecio * if (pos.tipoActivo in listOf("BONO", "LETRA", "ON") && pos.ultimoPrecio > 5.0) 0.01 else 1.0
+                        val inArs = if (pos.moneda == "USD") raw * safeMep else raw
+                        (inArs / totalArs) * 100.0
+                    } else null
+                }
+
                 val verdict = cloudAiClient.analyzeAsset(
-                    ticker = target,
-                    technical = technical,
-                    portfolioWeightPct = if (snap.privacyPercentagesOnly) weightPct else weightPct,
-                    criteria = snap.criteria,
-                    depth = snap.analysisDepth,
+                    ticker = ticker,
+                    technical = tech,
+                    recentHeadlines = headlines,
+                    portfolioWeightPct = posWeight,
+                    criteria = st.settings.criteria,
+                    depth = st.settings.analysisDepth,
                     groqKey = securePrefs.getGroqApiKey(),
-                    groqModel = snap.groqModel,
+                    groqModel = st.settings.groqModel,
                     openRouterKey = securePrefs.getOpenRouterApiKey(),
-                    nemotronModel = snap.openRouterNemotronModel,
-                    denyDataCollection = snap.openRouterDenyDataCollection,
-                    localOnlyMode = snap.localOnlyMode
+                    nemotronModel = st.settings.openRouterNemotronModel,
+                    denyDataCollection = st.settings.openRouterDenyDataCollection,
+                    localOnlyMode = st.settings.localOnlyMode
                 )
 
-                _analysisState.update {
-                    it.copy(
-                        isAnalyzing = false,
-                        progressLabel = "",
-                        verdict = verdict
-                    )
-                }
+                _uiState.update { it.copy(isAnalyzing = false, analysisVerdict = verdict) }
             } catch (_: CancellationException) {
-                _analysisState.update {
-                    it.copy(isAnalyzing = false, progressLabel = "", errorMessage = "Análisis detenido por el usuario.")
-                }
+                _uiState.update { it.copy(isAnalyzing = false) }
             } catch (e: Exception) {
-                _analysisState.update {
-                    it.copy(
-                        isAnalyzing = false,
-                        progressLabel = "",
-                        errorMessage = e.message ?: "No se pudo completar el análisis"
-                    )
-                }
+                _uiState.update { it.copy(isAnalyzing = false) }
+                postMessage(e.message ?: "Error durante el análisis")
             }
         }
     }
 
-    fun cancelAnalysis() {
-        analysisJob?.cancel()
-        _analysisState.update {
-            it.copy(isAnalyzing = false, progressLabel = "", errorMessage = "Análisis detenido.")
+    fun runCommittee13Legends() {
+        val tech = _uiState.value.technicalSnapshot
+        if (tech == null) {
+            postMessage("Primero analizá un activo para consultar al Comité")
+            return
+        }
+        committeeJob?.cancel()
+        committeeJob = viewModelScope.launch {
+            _uiState.update { it.copy(isRunningCommittee = true) }
+            try {
+                val st = _uiState.value
+                val report = CommitteeEngine.runCommittee(
+                    technical = tech,
+                    filter = st.committeeFilter,
+                    cloudAiClient = cloudAiClient,
+                    groqKey = securePrefs.getGroqApiKey(),
+                    groqModel = st.settings.groqModel,
+                    openRouterKey = securePrefs.getOpenRouterApiKey(),
+                    nemotronModel = st.settings.openRouterNemotronModel,
+                    denyDataCollection = st.settings.openRouterDenyDataCollection,
+                    localOnlyMode = st.settings.localOnlyMode
+                )
+                _uiState.update { it.copy(isRunningCommittee = false, committeeReport = report) }
+            } catch (_: CancellationException) {
+                _uiState.update { it.copy(isRunningCommittee = false) }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isRunningCommittee = false) }
+                postMessage(e.message ?: "Error al consultar el Comité")
+            }
         }
     }
 
-    private fun computeRelativeWeightPct(ticker: String): Double? {
-        val posList = positions.value
-        if (posList.isEmpty()) return null
-        val mep = _marketState.value.mep.precio.coerceAtLeast(1.0)
-        fun toArs(p: PositionEntity): Double {
-            val isRf = p.tipoActivo in listOf("BONO", "LETRA", "ON")
-            val factor = if (isRf && p.ultimoPrecio > 5.0) 0.01 else 1.0
-            val raw = p.cantidad * p.ultimoPrecio * factor
-            return if (p.moneda == "USD") raw * mep else raw
+    fun refreshNews(ticker: String? = null) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshingNews = true) }
+            val items = newsApiClient.fetchRecentNews(ticker, 3L)
+            val cutoff = Instant.now().minus(3L, ChronoUnit.DAYS).toString()
+            database.newsDao().deleteOlderThan(cutoff)
+            if (items.isNotEmpty()) {
+                database.newsDao().insertNewsBatch(items)
+            }
+            _uiState.update { it.copy(isRefreshingNews = false) }
         }
-        val total = posList.sumOf { toArs(it) }
-        val targetPos = posList.firstOrNull { it.ticker.equals(ticker, ignoreCase = true) } ?: return null
-        if (total <= 0.0) return null
-        return ((toArs(targetPos) / total) * 100.0).coerceIn(0.0, 100.0)
+    }
+
+    suspend fun generateAnalysisPdfFile(context: Context): File? = withContext(Dispatchers.IO) {
+        val st = _uiState.value
+        val tech = st.technicalSnapshot ?: return@withContext null
+        PdfReportGenerator.generateAnalysisPdf(
+            context = context,
+            technical = tech,
+            verdict = st.analysisVerdict,
+            committee = st.committeeReport
+        )
+    }
+
+    // --- AUDITORIA PASO 2 (3 TABLAS + 3 FASES) Y PASO 3 ---
+
+    fun stopAudit() {
+        auditJob?.cancel()
+        auditJob = null
+        _uiState.update { it.copy(isAuditing = false, auditProgressText = "Auditoría detenida") }
+    }
+
+    fun runPortfolioAudit() {
+        auditJob?.cancel()
+        auditJob = viewModelScope.launch {
+            val st = _uiState.value
+            val positions = st.positions
+            if (positions.isEmpty()) {
+                postMessage("Agregá al menos una posición en Carteras para auditar")
+                return@launch
+            }
+            _uiState.update { it.copy(isAuditing = true, auditDecisions = emptyList(), auditProgressText = "Preparando auditoría...") }
+            try {
+                val totalArs = computeTotalPortfolioArs(st).coerceAtLeast(1.0)
+                val safeMep = if (st.mep.precio > 0.0) st.mep.precio else 1200.0
+                val results = mutableListOf<AuditPositionDecision>()
+
+                positions.forEachIndexed { idx, pos ->
+                    _uiState.update { it.copy(auditProgressText = "Evaluando ${pos.ticker} (${idx + 1}/${positions.size})...") }
+                    val isRf = pos.tipoActivo in listOf("BONO", "LETRA", "ON")
+                    val factor = if (isRf && pos.ultimoPrecio > 5.0) 0.01 else 1.0
+                    val rawVal = pos.cantidad * pos.ultimoPrecio * factor
+                    val inArs = if (pos.moneda == "USD") rawVal * safeMep else rawVal
+                    val weightPct = (inArs / totalArs) * 100.0
+
+                    val decision = PortfolioAuditEngine.evaluatePosition(
+                        position = pos,
+                        weightPct = weightPct,
+                        dumraufEnabled = st.settings.criteria.dumraufIamc,
+                        inflacionMensualCer = st.settings.inflacionMensualCer
+                    )
+                    results.add(decision)
+                    _uiState.update { it.copy(auditDecisions = results.toList()) }
+                }
+
+                val health = PortfolioAuditEngine.computeHealth(
+                    positions, st.balances, st.cauciones, st.mep.precio, st.settings.criteria.dumraufIamc
+                )
+                database.portfolioDao().insertReview(
+                    PortfolioReviewEntity(
+                        portfolioId = activePortfolioIdFlow.value,
+                        creadoEn = Instant.now().toString(),
+                        patrimonioArs = totalArs,
+                        resumen = "Salubridad ${health.scoreTotal}/100 · ${health.diagnostico}",
+                        decisionesJson = results.joinToString("; ") { "${it.ticker}:${it.accion}" },
+                        ejecutada = 0
+                    )
+                )
+                _uiState.update {
+                    it.copy(
+                        isAuditing = false,
+                        auditProgressText = "Auditoría completada (${results.size} activos)",
+                        healthReport = health
+                    )
+                }
+            } catch (_: CancellationException) {
+                _uiState.update { it.copy(isAuditing = false) }
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isAuditing = false) }
+                postMessage(e.message ?: "Error en auditoría")
+            }
+        }
+    }
+
+    fun toggleDecisionSelected(ticker: String) {
+        _uiState.update { st ->
+            st.copy(
+                auditDecisions = st.auditDecisions.map { d ->
+                    if (d.ticker == ticker) d.copy(selectedForExecution = !d.selectedForExecution) else d
+                }
+            )
+        }
+    }
+
+    fun toggleDecisionPercent(ticker: String) {
+        _uiState.update { st ->
+            st.copy(
+                auditDecisions = st.auditDecisions.map { d ->
+                    if (d.ticker == ticker) d.copy(porcentajeEjecucion = if (d.porcentajeEjecucion == 50) 100 else 50) else d
+                }
+            )
+        }
+    }
+
+    fun executeThreePhasePlan(caucionarRemanente: Boolean) {
+        viewModelScope.launch {
+            val st = _uiState.value
+            val selected = st.auditDecisions.filter { it.selectedForExecution }
+            if (selected.isEmpty()) {
+                postMessage("Seleccioná al menos una decisión para ejecutar")
+                return@launch
+            }
+            val dao = database.portfolioDao()
+            val pid = activePortfolioIdFlow.value
+            val nowIso = Instant.now().toString()
+            val fee = st.settings.simFeePct
+            var ventasCount = 0
+            var comprasCount = 0
+            var caucionOk = false
+
+            // FASE 1: Ventas primero (50% o 100%)
+            selected.filter { it.accion == "ROTAR" }.forEach { d ->
+                val pos = dao.getPosition(pid, d.ticker) ?: return@forEach
+                val qty = pos.cantidad * (d.porcentajeEjecucion / 100.0)
+                if (qty > 0.0 && pos.ultimoPrecio > 0.0) {
+                    runCatching {
+                        dao.executeTradeAtomic(
+                            portfolioId = pid,
+                            ticker = pos.ticker,
+                            tipoActivo = pos.tipoActivo,
+                            lado = "VENTA",
+                            cantidad = qty,
+                            precioUnitario = pos.ultimoPrecio,
+                            moneda = pos.moneda,
+                            feePct = fee,
+                            tir = pos.tir,
+                            paridad = pos.paridad,
+                            nowIso = nowIso
+                        )
+                        ventasCount++
+                    }
+                }
+            }
+
+            // FASE 2: Saldo real actualizado + Compras de refuerzo
+            selected.filter { it.accion == "REFORZAR" }.forEach { d ->
+                val pos = dao.getPosition(pid, d.ticker) ?: return@forEach
+                val avail = dao.getBalance(pid, pos.moneda)?.disponible ?: 0.0
+                val budget = avail * 0.25
+                if (budget > 0.0 && pos.ultimoPrecio > 0.0) {
+                    val qty = kotlin.math.floor(budget / (pos.ultimoPrecio * (1.0 + fee / 100.0)))
+                    if (qty >= 1.0) {
+                        runCatching {
+                            dao.executeTradeAtomic(
+                                portfolioId = pid,
+                                ticker = pos.ticker,
+                                tipoActivo = pos.tipoActivo,
+                                lado = "COMPRA",
+                                cantidad = qty,
+                                precioUnitario = pos.ultimoPrecio,
+                                moneda = pos.moneda,
+                                feePct = fee,
+                                tir = pos.tir,
+                                paridad = pos.paridad,
+                                nowIso = nowIso
+                            )
+                            comprasCount++
+                        }
+                    }
+                }
+            }
+
+            // FASE 3: Caución del remanente en ARS (solo si hay TNA real de la última hora > 0%)
+            if (caucionarRemanente) {
+                val liveTna = st.caucionCurve.effectiveTna1Dia()
+                val remainingArs = dao.getBalance(pid, "ARS")?.disponible ?: 0.0
+                if (liveTna > 0.0 && remainingArs >= 1000.0) {
+                    val (days, _) = CaucionCalculator.nextBusinessDaySpan(LocalDate.now())
+                    val est = CaucionCalculator.estimate(remainingArs, liveTna, days)
+                    runCatching {
+                        dao.createCaucionAtomic(
+                            portfolioId = pid,
+                            moneda = "ARS",
+                            capital = remainingArs,
+                            tna = liveTna,
+                            plazoDias = days,
+                            fechaInicio = LocalDate.now().toString(),
+                            fechaVencimiento = est.fechaVencimiento.toString(),
+                            montoFinal = est.montoFinal,
+                            nowIso = nowIso
+                        )
+                        caucionOk = true
+                    }
+                }
+            }
+
+            val summary = buildString {
+                append("Plan ejecutado: $ventasCount venta(s), $comprasCount compra(s)")
+                if (caucionOk) append(", remanente caucionado")
+                else if (caucionarRemanente) append(" (caución omitida: sin TNA en vivo última hora o saldo < $1.000)")
+            }
+            postMessage(summary)
+        }
+    }
+
+    // --- AJUSTES, CRITERIOS, CONEXIONES Y BACKUP ---
+
+    fun setAnalysisDepth(depth: AnalysisDepth) {
+        securePrefs.saveAnalysisDepth(depth)
+        _uiState.update { it.copy(settings = securePrefs.getSnapshot()) }
     }
 
     fun updateCriteria(criteria: EvaluationCriteriaConfig) {
         securePrefs.saveCriteria(criteria)
-        _settings.value = securePrefs.getSnapshot()
+        _uiState.update { st ->
+            val snap = securePrefs.getSnapshot()
+            val health = PortfolioAuditEngine.computeHealth(
+                st.positions, st.balances, st.cauciones, st.mep.precio, criteria.dumraufIamc
+            )
+            st.copy(settings = snap, healthReport = health)
+        }
     }
 
-    fun updateDepth(depth: AnalysisDepth) {
-        securePrefs.saveAnalysisDepth(depth)
-        _settings.value = securePrefs.getSnapshot()
+    fun saveMarketParams(cerPct: Double, feePct: Double) {
+        securePrefs.saveMarketParams(cerPct, feePct)
+        _uiState.update { it.copy(settings = securePrefs.getSnapshot()) }
+        postMessage("Parámetros de mercado guardados")
     }
 
-    fun saveMarketParams(caucionTna: Double, inflacionCer: Double, feePct: Double) {
-        securePrefs.saveMarketParams(caucionTna, inflacionCer, feePct)
-        _settings.value = securePrefs.getSnapshot()
-        _toastMessage.value = "Parámetros guardados"
-        refreshMarket()
+    fun savePrivacySettings(pctOnly: Boolean, denyCollection: Boolean, localOnly: Boolean) {
+        securePrefs.savePrivacySettings(pctOnly, denyCollection, localOnly)
+        _uiState.update { it.copy(settings = securePrefs.getSnapshot()) }
+        postMessage("Preferencias de privacidad guardadas")
     }
 
-    fun savePrivacySettings(percentagesOnly: Boolean, denyCollection: Boolean, localOnly: Boolean) {
-        securePrefs.savePrivacySettings(percentagesOnly, denyCollection, localOnly)
-        _settings.value = securePrefs.getSnapshot()
-    }
-
-    fun saveAdvancedConfig(
-        groqKey: String?,
-        openRouterKey: String?,
-        geminiKey: String?,
-        iolUser: String?,
-        iolPass: String?,
+    fun saveApiKeysAndModels(
+        groqKey: String,
+        openRouterKey: String,
+        geminiKey: String,
         groqModel: String,
         nemotronModel: String,
-        localModelPath: String
+        localModelPath: String,
+        pcSyncUrl: String
     ) {
-        securePrefs.saveApiKeys(groqKey, openRouterKey, geminiKey, iolUser, iolPass)
-        securePrefs.saveModels(groqModel, nemotronModel, localModelPath)
-        _settings.value = securePrefs.getSnapshot()
-        _toastMessage.value = "Configuración cifrada guardada"
+        securePrefs.saveApiKeys(
+            groqKey = groqKey.takeIf { it.isNotBlank() },
+            openRouterKey = openRouterKey.takeIf { it.isNotBlank() },
+            geminiKey = geminiKey.takeIf { it.isNotBlank() }
+        )
+        securePrefs.saveModelsAndSync(groqModel, nemotronModel, localModelPath, pcSyncUrl)
+        _uiState.update { it.copy(settings = securePrefs.getSnapshot()) }
+        postMessage("Configuración avanzada guardada de forma segura")
     }
 
     fun runConnectionTests() {
         viewModelScope.launch {
-            _isTestingConnections.value = true
-            val snap = _settings.value
-            val results = listOf(
-                connectionTester.testData912(),
-                connectionTester.testDolarApi(),
-                connectionTester.testGroq(securePrefs.getGroqApiKey(), snap.groqModel),
-                connectionTester.testOpenRouter(
-                    securePrefs.getOpenRouterApiKey(),
-                    snap.openRouterNemotronModel,
-                    snap.openRouterDenyDataCollection
-                )
-            )
-            _connectionResults.value = results
-            _isTestingConnections.value = false
+            _uiState.update { it.copy(isTestingConnections = true) }
+            val snap = securePrefs.getSnapshot()
+            val results = coroutineScope {
+                listOf(
+                    async { connectionTester.testData912() },
+                    async { connectionTester.testDolarApi() },
+                    async { connectionTester.testGroq(securePrefs.getGroqApiKey(), snap.groqModel) },
+                    async {
+                        connectionTester.testOpenRouter(
+                            securePrefs.getOpenRouterApiKey(),
+                            snap.openRouterNemotronModel,
+                            snap.openRouterDenyDataCollection
+                        )
+                    }
+                ).awaitAll()
+            }
+            _uiState.update { it.copy(isTestingConnections = false, connectionChecks = results) }
         }
+    }
+
+    fun pingPcSync() {
+        viewModelScope.launch {
+            val url = securePrefs.getSnapshot().pcSyncUrl
+            val (_, msg) = pcSyncClient.pingPcServer(url)
+            _uiState.update { it.copy(pcSyncStatus = msg) }
+        }
+    }
+
+    fun generateBackupJson() {
+        viewModelScope.launch {
+            val raw = withContext(Dispatchers.IO) { BackupManager.exportJson(database) }
+            _uiState.update { it.copy(backupJsonExport = raw) }
+            postMessage("Respaldo JSON generado (sin claves API)")
+        }
+    }
+
+    fun restoreBackupJson(rawJson: String) {
+        if (rawJson.isBlank()) {
+            postMessage("Pegá el contenido JSON del respaldo")
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val count = withContext(Dispatchers.IO) { BackupManager.importJson(database, rawJson) }
+                postMessage("Respaldo restaurado ($count registros)")
+            } catch (e: Exception) {
+                postMessage("JSON inválido: ${e.message?.take(60)}")
+            }
+        }
+    }
+
+    private fun computeTotalPortfolioArs(st: MainUiState): Double {
+        val safeMep = if (st.mep.precio > 0.0) st.mep.precio else 1200.0
+        val arsCash = st.balances.firstOrNull { it.moneda == "ARS" }?.disponible ?: 0.0
+        val usdCash = st.balances.firstOrNull { it.moneda == "USD" }?.disponible ?: 0.0
+        val activeCauc = st.cauciones.filter { it.estado == "ACTIVA" && it.moneda == "ARS" }.sumOf { it.montoFinal }
+        val posArs = st.positions.sumOf { pos ->
+            val isRf = pos.tipoActivo in listOf("BONO", "LETRA", "ON")
+            val factor = if (isRf && pos.ultimoPrecio > 5.0) 0.01 else 1.0
+            val raw = pos.cantidad * pos.ultimoPrecio * factor
+            if (pos.moneda == "USD") raw * safeMep else raw
+        }
+        return arsCash + activeCauc + posArs + (usdCash * safeMep)
     }
 }
 
@@ -563,18 +902,22 @@ class MainViewModelFactory(
     private val securePrefs: SecurePrefsStore,
     private val marketApiClient: MarketApiClient,
     private val yahooFinanceClient: YahooFinanceClient,
+    private val newsApiClient: NewsApiClient,
     private val cloudAiClient: CloudAiClient,
+    private val pcSyncClient: PcSyncClient,
     private val connectionTester: ConnectionTester
 ) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         return MainViewModel(
-            database,
-            securePrefs,
-            marketApiClient,
-            yahooFinanceClient,
-            cloudAiClient,
-            connectionTester
+            database = database,
+            securePrefs = securePrefs,
+            marketApiClient = marketApiClient,
+            yahooFinanceClient = yahooFinanceClient,
+            newsApiClient = newsApiClient,
+            cloudAiClient = cloudAiClient,
+            pcSyncClient = pcSyncClient,
+            connectionTester = connectionTester
         ) as T
     }
 }

@@ -43,10 +43,8 @@ class FinancialRulesEngineTest {
 
     @Test
     fun riskManagerCapsHighVolatilityPosition() {
-        val capHighVol = FinancialRulesEngine.computeRiskManagerMaxPositionPct(62.0, 2)
-        val capLowVolQuality = FinancialRulesEngine.computeRiskManagerMaxPositionPct(16.0, 5)
-        assertEquals(2.0, capHighVol, 0.01)
-        assertEquals(23.0, capLowVolQuality, 0.01)
+        assertEquals(2.0, FinancialRulesEngine.computeRiskManagerMaxPositionPct(62.0, 2), 0.01)
+        assertEquals(23.0, FinancialRulesEngine.computeRiskManagerMaxPositionPct(16.0, 5), 0.01)
     }
 
     @Test

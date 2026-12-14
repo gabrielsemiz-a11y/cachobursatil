@@ -27,7 +27,7 @@ class MarketApiClient(
     private fun getString(url: String): String {
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "CachoBursatilAndroid/2.0")
+            .header("User-Agent", "CachoBursatilAndroid/3.0")
             .build()
         client.newCall(req).execute().use { res ->
             if (!res.isSuccessful) {
@@ -37,18 +37,22 @@ class MarketApiClient(
         }
     }
 
-    suspend fun fetchMep(fallbackMep: Double): MepSnapshot = withContext(Dispatchers.IO) {
+    suspend fun fetchMep(fallbackMep: Double = 0.0): MepSnapshot = withContext(Dispatchers.IO) {
         try {
             val body = getString("https://dolarapi.com/v1/dolares/bolsa")
             val parsed = json.decodeFromString<DolarApiBolsaResponse>(body)
             val price = parsed.venta ?: parsed.compra ?: fallbackMep
             MepSnapshot(precio = price, fuente = "DolarApi", actualizadoHora = nowHour())
         } catch (_: Exception) {
-            MepSnapshot(precio = fallbackMep, fuente = "Respaldo manual", actualizadoHora = nowHour())
+            MepSnapshot(precio = fallbackMep, fuente = "Sin dato en vivo", actualizadoHora = nowHour())
         }
     }
 
-    suspend fun fetchCaucionCurve(manualFallbackTna: Double): CaucionCurveSnapshot = withContext(Dispatchers.IO) {
+    /**
+     * Regla estricta: NUNCA inventa una tasa por defecto (como 24%).
+     * Si no hay dato en vivo de mercado en la ultima hora, devuelve 0.0%.
+     */
+    suspend fun fetchCaucionCurve(): CaucionCurveSnapshot = withContext(Dispatchers.IO) {
         try {
             val body = getString("https://data912.com/live/arg_cauciones")
             val raw = json.decodeFromString<List<Data912CaucionItem>>(body)
@@ -60,7 +64,7 @@ class MarketApiClient(
                 .mapNotNull { item ->
                     val d = item.days ?: item.plazo ?: return@mapNotNull null
                     val rate = item.tna ?: item.c ?: return@mapNotNull null
-                    if (d in 1..60 && rate in 1.0..300.0) CaucionTermPoint(d, rate) else null
+                    if (d in 1..60 && rate in 0.1..300.0) CaucionTermPoint(d, rate) else null
                 }
                 .groupBy { it.dias }
                 .map { (days, list) -> CaucionTermPoint(days, list.map { it.tna }.average()) }
@@ -72,23 +76,20 @@ class MarketApiClient(
                     tna1Dia = tna1d,
                     curva = arsRates,
                     fuente = "Data912",
-                    actualizadoHora = nowHour()
+                    actualizadoHora = nowHour(),
+                    fetchedAtEpochMs = System.currentTimeMillis()
                 )
             }
         } catch (_: Exception) {
-            // Fallback manual
+            // Sin tasa inventada: cae a 0.0%
         }
 
         CaucionCurveSnapshot(
-            tna1Dia = manualFallbackTna,
-            curva = listOf(
-                CaucionTermPoint(1, manualFallbackTna),
-                CaucionTermPoint(7, manualFallbackTna),
-                CaucionTermPoint(14, manualFallbackTna),
-                CaucionTermPoint(30, manualFallbackTna)
-            ),
-            fuente = "Manual editable",
-            actualizadoHora = nowHour()
+            tna1Dia = 0.0,
+            curva = emptyList(),
+            fuente = "Sin dato en vivo (última hora)",
+            actualizadoHora = nowHour(),
+            fetchedAtEpochMs = 0L
         )
     }
 

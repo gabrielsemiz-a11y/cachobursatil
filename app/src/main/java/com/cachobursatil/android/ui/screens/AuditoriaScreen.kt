@@ -1,147 +1,245 @@
 package com.cachobursatil.android.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.cachobursatil.android.data.security.AnalysisDepth
 import com.cachobursatil.android.data.security.EvaluationCriteriaConfig
+import com.cachobursatil.android.domain.engine.AuditGroup
+import com.cachobursatil.android.domain.engine.AuditPositionDecision
+import com.cachobursatil.android.ui.components.CachoCard
 import com.cachobursatil.android.ui.components.DepthSelectorRow
 import com.cachobursatil.android.ui.components.EvaluationCriteriaCard
+import com.cachobursatil.android.ui.components.Formatters
 import com.cachobursatil.android.ui.components.SalubridadCard
-import com.cachobursatil.android.ui.theme.CoralNegative
-import com.cachobursatil.android.ui.theme.EmeraldPositive
-import com.cachobursatil.android.ui.theme.HairlineBorder
-import com.cachobursatil.android.ui.theme.SlateCard
+import com.cachobursatil.android.ui.components.SectionHeader
+import com.cachobursatil.android.ui.components.SelectablePill
+import com.cachobursatil.android.ui.components.StatusBadge
+import com.cachobursatil.android.ui.theme.AmberWarn
+import com.cachobursatil.android.ui.theme.CrimsonLoss
+import com.cachobursatil.android.ui.theme.CyanAccent
+import com.cachobursatil.android.ui.theme.EmeraldGain
 import com.cachobursatil.android.ui.theme.TextPrimary
 import com.cachobursatil.android.ui.theme.TextSecondary
+import com.cachobursatil.android.ui.viewmodel.MainUiState
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuditoriaScreen(
-    criteria: EvaluationCriteriaConfig,
-    depth: AnalysisDepth,
-    onUpdateCriteria: (EvaluationCriteriaConfig) -> Unit,
-    onUpdateDepth: (AnalysisDepth) -> Unit
+    state: MainUiState,
+    onRunAudit: () -> Unit,
+    onStopAudit: () -> Unit,
+    onToggleDecision: (String) -> Unit,
+    onTogglePercent: (String) -> Unit,
+    onExecuteThreePhase: (Boolean) -> Unit,
+    onChangeDepth: (AnalysisDepth) -> Unit,
+    onChangeCriteria: (EvaluationCriteriaConfig) -> Unit
 ) {
+    var showCriteria by remember { mutableStateOf(false) }
+    var caucionarRemanente by remember { mutableStateOf(true) }
+
+    val rvList = state.auditDecisions.filter { it.group == AuditGroup.RENTA_VARIABLE }
+    val bonosList = state.auditDecisions.filter { it.group == AuditGroup.BONOS_LETRAS }
+    val onsList = state.auditDecisions.filter { it.group == AuditGroup.ONS }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(14.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        // 1. Paso 3 Salubridad dinamica
         item {
-            Text(
-                text = "Salubridad de la Cartera",
-                color = TextPrimary,
-                fontWeight = FontWeight.SemiBold,
-                fontSize = 16.sp
-            )
+            SalubridadCard(health = state.healthReport)
         }
 
+        // 2. Controles de Auditoria Paso 2
         item {
-            SalubridadCard(
-                score = 82,
-                fink = 0.85f,
-                buffett = 0.78f,
-                dumrauf = 0.84f,
-                liquidez = 0.80f
-            )
-        }
-
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(
-                    text = "Profundidad del análisis",
-                    color = TextSecondary,
-                    fontSize = 12.sp
+            CachoCard {
+                SectionHeader(
+                    title = "Paso 2 · Auditoría de Cartera",
+                    subtitle = "Revisión separada en 3 tablas: Renta Variable, Bonos/Letras y ONs"
                 )
-                DepthSelectorRow(selected = depth, onSelect = onUpdateDepth)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onRunAudit,
+                        enabled = !state.isAuditing,
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldGain)
+                    ) {
+                        Text(if (state.isAuditing) "Auditando..." else "Auditar Cartera")
+                    }
+                    if (state.isAuditing) {
+                        Button(
+                            onClick = onStopAudit,
+                            colors = ButtonDefaults.buttonColors(containerColor = CrimsonLoss)
+                        ) {
+                            Text("Detener")
+                        }
+                    }
+                    OutlinedButton(onClick = { showCriteria = !showCriteria }) {
+                        Text(if (showCriteria) "Ocultar Criterios" else "Criterios y Profundidad")
+                    }
+                }
+                if (state.auditProgressText.isNotBlank()) {
+                    Text(state.auditProgressText, style = MaterialTheme.typography.bodySmall, color = CyanAccent)
+                }
             }
         }
 
-        item {
-            EvaluationCriteriaCard(
-                criteria = criteria,
-                onUpdate = onUpdateCriteria
-            )
-        }
-
-        item {
-            AuditSectionPreview(
-                title = "1. Renta Variable (CEDEARs y Acciones)",
-                subtitle = "Evalúa peso en cartera, rendimiento, calidad y megatendencias."
-            )
-        }
-
-        item {
-            AuditSectionPreview(
-                title = "2. Bonos Soberanos y Letras",
-                subtitle = "Evalúa vencimiento, TIR/TEM y pago estimado al vencimiento (sin P&L % engañoso)."
-            )
-        }
-
-        item {
-            AuditSectionPreview(
-                title = "3. Obligaciones Negociables (ONs)",
-                subtitle = "Evalúa TIR, vencimiento y alerta automática de paridad superior al 104%."
-            )
-        }
-
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Button(
-                    onClick = {},
-                    enabled = false,
-                    modifier = Modifier.weight(1f),
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPositive)
-                ) {
-                    Text("Ejecutar en 3 Fases (Fase 4)")
+        if (showCriteria) {
+            item {
+                CachoCard {
+                    DepthSelectorRow(
+                        selected = state.settings.analysisDepth,
+                        onSelect = onChangeDepth
+                    )
                 }
-                OutlinedButton(
-                    onClick = {},
-                    enabled = false,
-                    border = BorderStroke(1.dp, CoralNegative.copy(alpha = 0.6f))
-                ) {
-                    Text("Detener", color = CoralNegative)
+            }
+            item {
+                EvaluationCriteriaCard(
+                    criteria = state.settings.criteria,
+                    onChange = onChangeCriteria
+                )
+            }
+        }
+
+        // 3. Tabla 1: Renta Variable
+        if (rvList.isNotEmpty()) {
+            item { SectionHeader("1. Renta Variable (CEDEARs y Acciones)", "Peso, rendimiento y calidad") }
+            items(rvList, key = { "rv_${it.ticker}" }) { d ->
+                AuditDecisionCard(d, onToggleDecision, onTogglePercent)
+            }
+        }
+
+        // 4. Tabla 2: Bonos Soberanos y Letras (sin P&L % enganoso)
+        if (bonosList.isNotEmpty()) {
+            item { SectionHeader("2. Bonos Soberanos y Letras", "Normalizado 1/100 VN · TIR y CER") }
+            items(bonosList, key = { "bono_${it.ticker}" }) { d ->
+                AuditDecisionCard(d, onToggleDecision, onTogglePercent)
+            }
+        }
+
+        // 5. Tabla 3: Obligaciones Negociables (ONs)
+        if (onsList.isNotEmpty()) {
+            item { SectionHeader("3. Obligaciones Negociables (ONs)", "Control de paridad (>104%) y TIR") }
+            items(onsList, key = { "on_${it.ticker}" }) { d ->
+                AuditDecisionCard(d, onToggleDecision, onTogglePercent)
+            }
+        }
+
+        // 6. Ejecucion en 3 Fases
+        if (state.auditDecisions.isNotEmpty()) {
+            item {
+                CachoCard(borderColor = EmeraldGain.copy(alpha = 0.5f)) {
+                    SectionHeader(
+                        title = "Ejecución Atómica en 3 Fases",
+                        subtitle = "Fase 1: Ventas → Fase 2: Saldo real + Compras → Fase 3: Caución remanente"
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Caucionar efectivo remanente (ARS)", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                        Switch(checked = caucionarRemanente, onCheckedChange = { caucionarRemanente = it })
+                    }
+                    Button(
+                        onClick = { onExecuteThreePhase(caucionarRemanente) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldGain)
+                    ) {
+                        Text("Ejecutar Plan Seleccionado")
+                    }
+                }
+            }
+        }
+
+        // 7. Historial de revisiones
+        if (state.reviews.isNotEmpty()) {
+            item {
+                CachoCard {
+                    SectionHeader("Historial de Auditorías", "Últimas revisiones guardadas")
+                    state.reviews.take(5).forEach { r ->
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(r.creadoEn.take(16).replace("T", " "), style = MaterialTheme.typography.labelSmall, color = CyanAccent)
+                            Text(r.resumen, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                        }
+                    }
                 }
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AuditSectionPreview(title: String, subtitle: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = SlateCard),
-        border = BorderStroke(1.dp, HairlineBorder)
-    ) {
-        Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+private fun AuditDecisionCard(
+    d: AuditPositionDecision,
+    onToggleDecision: (String) -> Unit,
+    onTogglePercent: (String) -> Unit
+) {
+    val actionColor = when (d.accion) {
+        "ROTAR" -> CrimsonLoss
+        "REFORZAR" -> EmeraldGain
+        else -> CyanAccent
+    }
+    CachoCard {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(title, color = TextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-            Text(subtitle, color = TextSecondary, fontSize = 12.sp)
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                Checkbox(
+                    checked = d.selectedForExecution,
+                    onCheckedChange = { onToggleDecision(d.ticker) },
+                    colors = CheckboxDefaults.colors(checkedColor = EmeraldGain)
+                )
+                Column {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(d.ticker, style = MaterialTheme.typography.titleSmall)
+                        StatusBadge(d.accion, actionColor)
+                        d.alertaEspecial?.let { StatusBadge(it, AmberWarn) }
+                    }
+                    val pnlTxt = d.pnlPct?.let { " · P&L ${Formatters.pct(it, true)}" } ?: ""
+                    Text("${d.metricLine}$pnlTxt", style = MaterialTheme.typography.bodySmall, color = TextSecondary)
+                }
+            }
+            if (d.accion == "ROTAR") {
+                SelectablePill(
+                    label = "${d.porcentajeEjecucion}%",
+                    selected = true,
+                    onClick = { onTogglePercent(d.ticker) },
+                    accent = AmberWarn
+                )
+            }
         }
+        Text(d.motivo, style = MaterialTheme.typography.bodySmall, color = TextPrimary)
     }
 }

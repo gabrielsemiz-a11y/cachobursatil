@@ -4,7 +4,9 @@ import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
+@Serializable
 @Entity(tableName = "portafolios")
 data class PortfolioEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -15,6 +17,7 @@ data class PortfolioEntity(
     @ColumnInfo(name = "actualizado_en") val actualizadoEn: String
 )
 
+@Serializable
 @Entity(
     tableName = "cartera_saldos",
     primaryKeys = ["portfolio_id", "moneda"]
@@ -26,6 +29,7 @@ data class PortfolioBalanceEntity(
     @ColumnInfo(name = "actualizado_en") val actualizadoEn: String
 )
 
+@Serializable
 @Entity(
     tableName = "posiciones",
     primaryKeys = ["portfolio_id", "ticker"]
@@ -43,6 +47,7 @@ data class PositionEntity(
     @ColumnInfo(name = "actualizado_en") val actualizadoEn: String
 )
 
+@Serializable
 @Entity(
     tableName = "cauciones",
     indices = [Index(value = ["portfolio_id", "estado"])]
@@ -60,6 +65,7 @@ data class CaucionEntity(
     val estado: String = "ACTIVA"
 )
 
+@Serializable
 @Entity(
     tableName = "operaciones",
     indices = [Index(value = ["portfolio_id", "fecha"])]
@@ -78,6 +84,7 @@ data class OperationEntity(
     val moneda: String = "ARS"
 )
 
+@Serializable
 @Entity(tableName = "alertas_precio")
 data class PriceAlertEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -89,6 +96,7 @@ data class PriceAlertEntity(
     val nota: String = ""
 )
 
+@Serializable
 @Entity(tableName = "catalogo_custom")
 data class CustomAssetEntity(
     @PrimaryKey val ticker: String,
@@ -102,6 +110,7 @@ data class CustomAssetEntity(
     @ColumnInfo(name = "creado_en") val creadoEn: String
 )
 
+@Serializable
 @Entity(
     tableName = "revisiones_cartera",
     indices = [Index(value = ["portfolio_id"])]
@@ -116,6 +125,7 @@ data class PortfolioReviewEntity(
     val ejecutada: Int = 0
 )
 
+@Serializable
 @Entity(
     tableName = "noticias_rag",
     indices = [Index(value = ["url_hash"], unique = true)]

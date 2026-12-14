@@ -13,8 +13,9 @@ data class NormalizedBondPair(
 data class LegendVote(
     val nombre: String,
     val estilo: String,
-    val senal: Int,
-    val confianza: Double
+    val senal: Int,       // +1 a favor, 0 a la espera, -1 en contra
+    val confianza: Double, // 0.0 a 1.0
+    val motivo: String = ""
 )
 
 data class CommitteeConsensus(
@@ -49,9 +50,7 @@ object FinancialRulesEngine {
         return NormalizedBondPair(precioPromedio, ultimoPrecio, false)
     }
 
-    fun isOnParityOverheated(paridadPct: Double?): Boolean {
-        return paridadPct != null && paridadPct > 104.0
-    }
+    fun isOnParityOverheated(paridadPct: Double?): Boolean = paridadPct != null && paridadPct > 104.0
 
     fun computeCommitteeConsensus(votes: List<LegendVote>): CommitteeConsensus {
         if (votes.isEmpty()) {

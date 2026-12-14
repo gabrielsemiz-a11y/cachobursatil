@@ -1,10 +1,13 @@
-# Cacho Bursátil Android (.apk) — Fase 2
+# Cacho Bursátil Android (v3.0.0-completa)
 
-App nativa Android en **Kotlin + Jetpack Compose + Room (SQLite)** con compilación automática en **GitHub Actions**, Evaluador IA con failover automático (`Groq ⇄ Nemotron`), privacidad por diseño (cero montos reales hacia la nube) y lenguaje 100% orientado al inversor.
+Aplicación Android nativa (Kotlin + Jetpack Compose + Room SQLite) con paridad completa de mercado argentino, multi-cartera, auditoría Paso 2/Paso 3, Comité de 13 Leyendas, Noticias recientes (≤3 días), informes PDF nativos y privacidad estricta.
 
-## Novedades Fase 2 (v2.0.0-fase2)
+## Funcionalidades principales
+- **Mercado y Caución en Vivo:** Cotizaciones en vivo (Data912), Dólar MEP (DolarApi), Ranking mensual de CEDEARs, Radar Top 5, Alertas de precio (`EN ZONA`) y Monitor de Caución con regla estricta: **si no hay dato en vivo de la última hora muestra `0,0%`**, nunca una tasa inventada.
+- **Multi-Cartera Offline-First:** Saldos ARS/USD, operaciones atómicas (Compra/Venta con normalización 1/100 VN en renta fija), Cauciones 1-tap y liquidación, Paso 1 (propuesta inicial) y exportación CSV.
+- **Auditoría Paso 2 (3 tablas + 3 fases) y Paso 3 (Salubridad 0–100):** Renta Variable, Bonos/Letras (sin P&L% engañoso) y ONs (alerta Paridad >104% bajo Dumrauf/IAMC), ejecución atómica en 3 fases y diagnóstico de salubridad en 4 ejes.
+- **Análisis, Comité de 13 Leyendas, Noticias ≤3d y PDF:** Velocímetro técnico estilo TradingView, métricas Yahoo Finance, Comité de 13 Leyendas en lotes paralelos cancelables con consenso ponderado + tope Risk Manager, exportación PDF vía `FileProvider` y botón `Detener` siempre visible.
+- **Privacidad y Ajustes:** Claves cifradas en Android Keystore, envío solo de porcentajes relativos, bloqueo de recolección en OpenRouter, modo solo local y respaldo/restauración JSON (sin claves).
 
-- **Operaciones atómicas en Carteras:** Compra/Venta con arancel editable, 3 bloques separados (Renta Variable · Soberanos/Letras · ONs con alerta Paridad >104%) y exportación CSV.
-- **Motor Técnico y Fundamental (Yahoo Finance + Kotlin):** RSI(14), SMA50/200, MACD, Bollinger, soporte 20d, rango 52s, Buffett 0–5 (`ETF Core N/A`) y Velocímetro Técnico real.
-- **Ranking mensual CEDEARs, Radar Top 5 y Alertas (`EN ZONA`)** en Mercado.
-- **Evaluador IA operativo en pestaña Análisis:** failover automático `Groq (max_completion_tokens) ⇄ Nemotron (OpenRouter)` con botón **Detener** instantáneo y candado de privacidad de solo porcentajes.
+## Compilación automática (GitHub Actions)
+Al subir este código a `main`, el workflow `.github/workflows/build-apk.yml` ejecuta `gradle testDebugUnitTest` y `gradle assembleDebug`, publicando el artefacto `cacho-bursatil-android-v3-completa-apk`.

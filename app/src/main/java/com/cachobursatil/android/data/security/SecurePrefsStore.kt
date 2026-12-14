@@ -21,10 +21,9 @@ data class EvaluationCriteriaConfig(
 )
 
 data class AppSettingsSnapshot(
-    val caucionTnaManual: Double = 24.0,
     val inflacionMensualCer: Double = 2.5,
     val simFeePct: Double = 0.6,
-    val defaultTcMep: Double = 1200.0,
+    val defaultTcMep: Double = 0.0,
     val privacyPercentagesOnly: Boolean = true,
     val openRouterDenyDataCollection: Boolean = true,
     val localOnlyMode: Boolean = false,
@@ -33,6 +32,7 @@ data class AppSettingsSnapshot(
     val groqModel: String = "llama-3.3-70b-versatile",
     val openRouterNemotronModel: String = "nvidia/nemotron-3-ultra-550b-a55b:free",
     val localModelPath: String = "",
+    val pcSyncUrl: String = "",
     val groqConfigured: Boolean = false,
     val groqMasked: String = "",
     val openRouterConfigured: Boolean = false,
@@ -73,10 +73,9 @@ class SecurePrefsStore(context: Context) {
         val depth = runCatching { AnalysisDepth.valueOf(depthRaw) }.getOrDefault(AnalysisDepth.EQUILIBRADO)
 
         return AppSettingsSnapshot(
-            caucionTnaManual = prefs.getString(KEY_CAUCION_TNA, "24.0")?.toDoubleOrNull() ?: 24.0,
             inflacionMensualCer = prefs.getString(KEY_CER_PCT, "2.5")?.toDoubleOrNull() ?: 2.5,
             simFeePct = prefs.getString(KEY_SIM_FEE, "0.6")?.toDoubleOrNull() ?: 0.6,
-            defaultTcMep = prefs.getString(KEY_DEFAULT_MEP, "1200.0")?.toDoubleOrNull() ?: 1200.0,
+            defaultTcMep = prefs.getString(KEY_DEFAULT_MEP, "0.0")?.toDoubleOrNull() ?: 0.0,
             privacyPercentagesOnly = prefs.getBoolean(KEY_PRIVACY_PCT_ONLY, true),
             openRouterDenyDataCollection = prefs.getBoolean(KEY_OR_DENY_COLLECTION, true),
             localOnlyMode = prefs.getBoolean(KEY_LOCAL_ONLY, false),
@@ -95,6 +94,7 @@ class SecurePrefsStore(context: Context) {
                 "nvidia/nemotron-3-ultra-550b-a55b:free"
             ).orEmpty(),
             localModelPath = prefs.getString(KEY_LOCAL_MODEL_PATH, "").orEmpty(),
+            pcSyncUrl = prefs.getString(KEY_PC_SYNC_URL, "").orEmpty(),
             groqConfigured = groq.isNotBlank(),
             groqMasked = maskSecret(groq),
             openRouterConfigured = openRouter.isNotBlank(),
@@ -128,9 +128,8 @@ class SecurePrefsStore(context: Context) {
         }.apply()
     }
 
-    fun saveMarketParams(caucionTna: Double, inflacionCer: Double, feePct: Double = 0.6) {
+    fun saveMarketParams(inflacionCer: Double, feePct: Double = 0.6) {
         prefs.edit()
-            .putString(KEY_CAUCION_TNA, caucionTna.coerceIn(0.0, 300.0).toString())
             .putString(KEY_CER_PCT, inflacionCer.coerceIn(0.0, 50.0).toString())
             .putString(KEY_SIM_FEE, feePct.coerceIn(0.0, 5.0).toString())
             .apply()
@@ -148,7 +147,12 @@ class SecurePrefsStore(context: Context) {
             .apply()
     }
 
-    fun saveModels(groqModel: String, nemotronModel: String, localModelPath: String) {
+    fun saveModelsAndSync(
+        groqModel: String,
+        nemotronModel: String,
+        localModelPath: String,
+        pcSyncUrl: String
+    ) {
         prefs.edit()
             .putString(KEY_GROQ_MODEL, groqModel.trim().ifBlank { "llama-3.3-70b-versatile" })
             .putString(
@@ -156,6 +160,7 @@ class SecurePrefsStore(context: Context) {
                 nemotronModel.trim().ifBlank { "nvidia/nemotron-3-ultra-550b-a55b:free" }
             )
             .putString(KEY_LOCAL_MODEL_PATH, localModelPath.trim())
+            .putString(KEY_PC_SYNC_URL, pcSyncUrl.trim().trimEnd('/'))
             .apply()
     }
 
@@ -184,7 +189,6 @@ class SecurePrefsStore(context: Context) {
         const val KEY_IOL_USER = "iol_username"
         const val KEY_IOL_PASS = "iol_password"
 
-        private const val KEY_CAUCION_TNA = "caucion_tna_manual"
         private const val KEY_CER_PCT = "inflacion_mensual_cer"
         private const val KEY_SIM_FEE = "sim_fee_pct"
         private const val KEY_DEFAULT_MEP = "default_tc_mep"
@@ -195,6 +199,7 @@ class SecurePrefsStore(context: Context) {
         private const val KEY_GROQ_MODEL = "groq_model"
         private const val KEY_OR_NEMOTRON_MODEL = "openrouter_nemotron_model"
         private const val KEY_LOCAL_MODEL_PATH = "local_model_path"
+        private const val KEY_PC_SYNC_URL = "pc_sync_url"
 
         private const val KEY_CRIT_BUFFETT = "crit_buffett"
         private const val KEY_CRIT_FINK = "crit_fink"

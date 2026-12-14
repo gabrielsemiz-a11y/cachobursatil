@@ -52,9 +52,39 @@ class CloudAiClient(
     }
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
 
+    suspend fun completeJsonPrompt(
+        prompt: String,
+        maxTokens: Int,
+        groqKey: String,
+        groqModel: String,
+        openRouterKey: String,
+        nemotronModel: String,
+        denyDataCollection: Boolean,
+        localOnlyMode: Boolean
+    ): String? = withContext(Dispatchers.IO) {
+        if (localOnlyMode) return@withContext null
+
+        if (groqKey.isNotBlank()) {
+            val groqOut = runCatching {
+                callGroq(groqKey, groqModel, prompt, maxTokens)
+            }.getOrNull()
+            if (!groqOut.isNullOrBlank()) return@withContext groqOut
+        }
+
+        if (openRouterKey.isNotBlank()) {
+            val orOut = runCatching {
+                callOpenRouter(openRouterKey, nemotronModel, prompt, maxTokens, denyDataCollection)
+            }.getOrNull()
+            if (!orOut.isNullOrBlank()) return@withContext orOut
+        }
+
+        null
+    }
+
     suspend fun analyzeAsset(
         ticker: String,
         technical: TechnicalSnapshot,
+        recentHeadlines: List<String>,
         portfolioWeightPct: Double?,
         criteria: EvaluationCriteriaConfig,
         depth: AnalysisDepth,
@@ -69,61 +99,45 @@ class CloudAiClient(
             return@withContext buildDeterministicFallback(
                 ticker = ticker,
                 technical = technical,
-                modo = "Modo Privacidad Local (reglas cuantitativas)"
+                modo = "Modo Privacidad Local"
             )
         }
 
         val prompt = buildPrivacySafePrompt(
             ticker = ticker,
             technical = technical,
+            recentHeadlines = recentHeadlines,
             portfolioWeightPct = portfolioWeightPct,
             criteria = criteria,
             depth = depth
         )
 
-        var lastError: String? = null
+        val raw = completeJsonPrompt(
+            prompt = prompt,
+            maxTokens = depth.maxTokens,
+            groqKey = groqKey,
+            groqModel = groqModel,
+            openRouterKey = openRouterKey,
+            nemotronModel = nemotronModel,
+            denyDataCollection = denyDataCollection,
+            localOnlyMode = false
+        )
 
-        if (groqKey.isNotBlank()) {
-            val groqRaw = runCatching {
-                callGroq(
-                    apiKey = groqKey,
-                    model = groqModel,
-                    prompt = prompt,
-                    maxCompletionTokens = depth.maxTokens
-                )
-            }.onFailure { lastError = it.message }.getOrNull()
-
-            if (!groqRaw.isNullOrBlank()) {
-                parseVerdict(ticker, groqRaw, "Análisis en la nube")?.let { return@withContext it }
-            }
-        }
-
-        if (openRouterKey.isNotBlank()) {
-            val orRaw = runCatching {
-                callOpenRouter(
-                    apiKey = openRouterKey,
-                    model = nemotronModel,
-                    prompt = prompt,
-                    maxTokens = depth.maxTokens,
-                    denyDataCollection = denyDataCollection
-                )
-            }.onFailure { lastError = it.message }.getOrNull()
-
-            if (!orRaw.isNullOrBlank()) {
-                parseVerdict(ticker, orRaw, "Análisis de respaldo en la nube")?.let { return@withContext it }
-            }
+        if (!raw.isNullOrBlank()) {
+            parseVerdict(ticker, raw, "Diagnóstico inteligente")?.let { return@withContext it }
         }
 
         buildDeterministicFallback(
             ticker = ticker,
             technical = technical,
-            modo = if (lastError != null) "Cálculo local (sin conexión externa)" else "Cálculo cuantitativo local"
+            modo = "Cálculo cuantitativo local"
         )
     }
 
     private fun buildPrivacySafePrompt(
         ticker: String,
         technical: TechnicalSnapshot,
+        recentHeadlines: List<String>,
         portfolioWeightPct: Double?,
         criteria: EvaluationCriteriaConfig,
         depth: AnalysisDepth
@@ -134,30 +148,27 @@ class CloudAiClient(
             if (criteria.dumraufIamc) add("Renta fija, TIR y paridad (Dumrauf/IAMC)")
             if (criteria.grahamBogleDalio) add("Margen de seguridad y diversificación (Graham/Bogle/Dalio)")
             if (criteria.tecnicoTradingView) add("Análisis técnico y soportes (RSI/SMA/MACD)")
-            if (criteria.noticiasRecientes3d) add("Contexto de mercado reciente")
+            if (criteria.noticiasRecientes3d) add("Noticias de los últimos 3 días")
         }.joinToString(", ")
 
         val weightNote = if (portfolioWeightPct != null && portfolioWeightPct > 0.0) {
-            "Peso relativo actual en cartera: ${String.format("%.1f", portfolioWeightPct)}% (sin montos)."
+            "Peso relativo en cartera: ${String.format("%.1f", portfolioWeightPct)}% (sin montos)."
         } else {
             "Activo actualmente fuera de cartera."
         }
 
         return buildString {
-            appendLine("Sos un asesor financiero profesional argentino. Respondé SOLO con un objeto JSON válido.")
+            appendLine("Sos un asesor financiero profesional argentino. Respondé SOLO con un JSON válido.")
             appendLine("Activo: $ticker (${technical.currencyResolved})")
-            appendLine("Último precio: ${String.format("%.2f", technical.lastClose)}")
-            appendLine("Variación 30 días: ${String.format("%.2f", technical.monthlyReturnPct)}%")
-            appendLine("RSI(14): ${String.format("%.1f", technical.rsi14)}")
-            appendLine("SMA50: ${technical.sma50?.let { String.format("%.2f", it) } ?: "N/D"} | SMA200: ${technical.sma200?.let { String.format("%.2f", it) } ?: "N/D"}")
-            appendLine("Soporte 20d: ${String.format("%.2f", technical.soporte20d)} | Resistencia 20d: ${String.format("%.2f", technical.resistencia20d)}")
-            appendLine("Rango 52s: ${String.format("%.2f", technical.low52w)} - ${String.format("%.2f", technical.high52w)}")
-            appendLine("Puntaje Buffett: ${technical.buffettLabel} | Megatendencia Fink: ${technical.megatendencia}")
-            appendLine("Señal técnica compuesta: ${technical.gaugeLabel}")
+            appendLine("Último precio: ${String.format("%.2f", technical.lastClose)} | Var 30d: ${String.format("%.2f", technical.monthlyReturnPct)}%")
+            appendLine("RSI(14): ${String.format("%.1f", technical.rsi14)} | Soporte 20d: ${String.format("%.2f", technical.soporte20d)} | Resistencia 20d: ${String.format("%.2f", technical.resistencia20d)}")
+            appendLine("Buffett: ${technical.buffettLabel} | Temática: ${technical.megatendencia} | Señal técnica: ${technical.gaugeLabel}")
             appendLine(weightNote)
-            appendLine("Criterios activos: $activeCriteria")
-            appendLine("Profundidad solicitada: ${depth.label}")
-            appendLine("Devolvé JSON exacto con claves: accion (COMPRAR|MANTENER|VENDER), riesgo (BAJO|MEDIO|ALTO), confianza_pct (0-100), resumen_ejecutivo (2-3 oraciones claras en castellano), puntos_clave (lista de 3 strings cortos), entrada_sugerida (texto corto).")
+            if (criteria.noticiasRecientes3d && recentHeadlines.isNotEmpty()) {
+                appendLine("Titulares recientes (<=3d): ${recentHeadlines.take(3).joinToString(" | ")}")
+            }
+            appendLine("Criterios activos: $activeCriteria | Profundidad: ${depth.label}")
+            appendLine("Devolvé JSON con claves: accion (COMPRAR|MANTENER|VENDER), riesgo (BAJO|MEDIO|ALTO), confianza_pct (0-100), resumen_ejecutivo (2-3 oraciones claras en castellano), puntos_clave (lista de 3 strings cortos), entrada_sugerida (texto corto).")
         }
     }
 
@@ -185,8 +196,7 @@ class CloudAiClient(
             .post(payload.toRequestBody(jsonMedia))
             .build()
 
-        val body = executeCancellable(req)
-        return extractChatContent(body)
+        return extractChatContent(executeCancellable(req))
     }
 
     private suspend fun callOpenRouter(
@@ -221,8 +231,7 @@ class CloudAiClient(
             .post(payload.toRequestBody(jsonMedia))
             .build()
 
-        val body = executeCancellable(req)
-        return extractChatContent(body)
+        return extractChatContent(executeCancellable(req))
     }
 
     private suspend fun executeCancellable(request: Request): String =
@@ -237,9 +246,7 @@ class CloudAiClient(
                 override fun onResponse(call: Call, response: Response) {
                     response.use { res ->
                         if (!res.isSuccessful) {
-                            if (cont.isActive) {
-                                cont.resumeWithException(IllegalStateException("HTTP ${res.code}"))
-                            }
+                            if (cont.isActive) cont.resumeWithException(IllegalStateException("HTTP ${res.code}"))
                             return
                         }
                         val txt = res.body?.string().orEmpty()
@@ -251,10 +258,9 @@ class CloudAiClient(
 
     private fun extractChatContent(rawBody: String): String {
         val root = json.parseToJsonElement(rawBody).jsonObject
-        val msg = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
-            ?.get("message")?.jsonObject
+        val msg = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject?.get("message")?.jsonObject
         val content = msg?.get("content")?.jsonPrimitive?.contentOrNull.orEmpty()
-        return content.replace(Regex("""<think>[\s\S]*?</think>"""), "").trim()
+        return content.replace(Regex("<think>[\s\S]*?</think>"), "").trim()
     }
 
     private fun parseVerdict(ticker: String, rawText: String, modo: String): AssetAnalysisVerdict? {
@@ -306,15 +312,10 @@ class CloudAiClient(
             technical.sma50 != null && technical.lastClose > technical.sma50 -> "COMPRAR"
             else -> "MANTENER"
         }
-        val riesgo = when {
-            technical.rsi14 >= 72.0 -> "ALTO"
-            technical.rsi14 <= 35.0 -> "MEDIO"
-            else -> "MEDIO"
-        }
         return AssetAnalysisVerdict(
             ticker = ticker,
             accion = accion,
-            riesgo = riesgo,
+            riesgo = if (technical.rsi14 >= 72.0) "ALTO" else "MEDIO",
             confianzaPct = 68,
             resumenEjecutivo = "Señal técnica ${technical.gaugeLabel} con RSI en ${String.format("%.1f", technical.rsi14)} y rendimiento de 30 días de ${String.format("%.1f", technical.monthlyReturnPct)}%. Soporte cercano en ${String.format("%.2f", technical.soporte20d)}.",
             puntosClave = listOf(

@@ -23,7 +23,9 @@ class MainActivity : ComponentActivity() {
                         securePrefs = app.securePrefs,
                         marketApiClient = app.marketApiClient,
                         yahooFinanceClient = app.yahooFinanceClient,
+                        newsApiClient = app.newsApiClient,
                         cloudAiClient = app.cloudAiClient,
+                        pcSyncClient = app.pcSyncClient,
                         connectionTester = app.connectionTester
                     )
                 )

@@ -37,9 +37,20 @@ data class CaucionCurveSnapshot(
     val tna1Dia: Double,
     val curva: List<CaucionTermPoint>,
     val fuente: String,
-    val actualizadoHora: String
+    val actualizadoHora: String,
+    val fetchedAtEpochMs: Long = 0L
 ) {
-    fun rateForDays(days: Int): Double {
+    fun isFreshWithinLastHour(nowEpochMs: Long = System.currentTimeMillis()): Boolean {
+        if (fetchedAtEpochMs <= 0L || tna1Dia <= 0.0) return false
+        return (nowEpochMs - fetchedAtEpochMs) <= 3_600_000L
+    }
+
+    fun effectiveTna1Dia(nowEpochMs: Long = System.currentTimeMillis()): Double {
+        return if (isFreshWithinLastHour(nowEpochMs)) tna1Dia else 0.0
+    }
+
+    fun rateForDays(days: Int, nowEpochMs: Long = System.currentTimeMillis()): Double {
+        if (!isFreshWithinLastHour(nowEpochMs)) return 0.0
         if (curva.isEmpty()) return tna1Dia
         val exact = curva.firstOrNull { it.dias == days }
         if (exact != null) return exact.tna

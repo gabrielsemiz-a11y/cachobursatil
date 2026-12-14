@@ -9,67 +9,55 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val ObsidianBg = Color(0xFF0D1117)
-val SlateCard = Color(0xFF161B22)
-val SlateSurface = Color(0xFF21262D)
-val HairlineBorder = Color(0xFF30363D)
+val BgCanvas = Color(0xFF0D1117)
+val BgSurface = Color(0xFF161B22)
+val BgSurfaceElevated = Color(0xFF1F2630)
+val BorderSubtle = Color(0xFF30363D)
+
 val TextPrimary = Color(0xFFF0F6FC)
 val TextSecondary = Color(0xFF8B949E)
-val EmeraldPositive = Color(0xFF10B981)
-val AmberAlert = Color(0xFFF59E0B)
-val CoralNegative = Color(0xFFEF4444)
 
-private val CachoDarkScheme = darkColorScheme(
-    primary = EmeraldPositive,
-    onPrimary = Color(0xFF042117),
-    secondary = AmberAlert,
-    onSecondary = Color(0xFF241600),
-    error = CoralNegative,
-    onError = Color.White,
-    background = ObsidianBg,
-    onBackground = TextPrimary,
-    surface = SlateCard,
-    onSurface = TextPrimary,
-    surfaceVariant = SlateSurface,
-    onSurfaceVariant = TextSecondary,
-    outline = HairlineBorder
-)
+val EmeraldGain = Color(0xFF10B981)
+val AmberWarn = Color(0xFFF59E0B)
+val CrimsonLoss = Color(0xFFEF4444)
+val CyanAccent = Color(0xFF38BDF8)
 
 val TabularNumberStyle = TextStyle(
     fontFeatureSettings = "tnum"
 )
 
+private val DarkFintechColors = darkColorScheme(
+    primary = EmeraldGain,
+    onPrimary = Color(0xFF041C14),
+    secondary = CyanAccent,
+    onSecondary = Color(0xFF041724),
+    tertiary = AmberWarn,
+    onTertiary = Color(0xFF1F1400),
+    error = CrimsonLoss,
+    onError = Color.White,
+    background = BgCanvas,
+    onBackground = TextPrimary,
+    surface = BgSurface,
+    onSurface = TextPrimary,
+    surfaceVariant = BgSurfaceElevated,
+    onSurfaceVariant = TextSecondary,
+    outline = BorderSubtle
+)
+
 private val CachoTypography = Typography(
-    headlineSmall = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        color = TextPrimary
-    ),
-    titleMedium = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-        color = TextPrimary
-    ),
-    bodyMedium = TextStyle(
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        color = TextPrimary
-    ),
-    labelMedium = TextStyle(
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        color = TextSecondary
-    )
+    titleLarge = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = TextPrimary),
+    titleMedium = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary),
+    titleSmall = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = TextPrimary),
+    bodyMedium = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Normal, color = TextPrimary),
+    bodySmall = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Normal, color = TextSecondary),
+    labelMedium = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Medium, color = TextPrimary),
+    labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, color = TextSecondary)
 )
 
 @Composable
 fun CachoBursatilTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = CachoDarkScheme,
+        colorScheme = DarkFintechColors,
         typography = CachoTypography,
         content = content
     )

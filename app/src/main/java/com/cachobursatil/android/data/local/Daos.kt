@@ -12,6 +12,9 @@ interface PortfolioDao {
     @Query("SELECT * FROM portafolios ORDER BY id ASC")
     fun observePortfolios(): Flow<List<PortfolioEntity>>
 
+    @Query("SELECT * FROM portafolios ORDER BY id ASC")
+    suspend fun getAllPortfoliosOnce(): List<PortfolioEntity>
+
     @Query("SELECT COUNT(*) FROM portafolios")
     suspend fun countPortfolios(): Int
 
@@ -21,6 +24,9 @@ interface PortfolioDao {
     @Query("SELECT * FROM cartera_saldos WHERE portfolio_id = :portfolioId")
     fun observeBalances(portfolioId: Long): Flow<List<PortfolioBalanceEntity>>
 
+    @Query("SELECT * FROM cartera_saldos")
+    suspend fun getAllBalancesOnce(): List<PortfolioBalanceEntity>
+
     @Query("SELECT * FROM cartera_saldos WHERE portfolio_id = :portfolioId AND moneda = :moneda LIMIT 1")
     suspend fun getBalance(portfolioId: Long, moneda: String): PortfolioBalanceEntity?
 
@@ -29,6 +35,12 @@ interface PortfolioDao {
 
     @Query("SELECT * FROM posiciones WHERE portfolio_id = :portfolioId ORDER BY tipo_activo, ticker")
     fun observePositions(portfolioId: Long): Flow<List<PositionEntity>>
+
+    @Query("SELECT * FROM posiciones")
+    suspend fun getAllPositionsOnce(): List<PositionEntity>
+
+    @Query("SELECT * FROM posiciones WHERE portfolio_id = :portfolioId ORDER BY tipo_activo, ticker")
+    suspend fun getPositionsOnce(portfolioId: Long): List<PositionEntity>
 
     @Query("SELECT * FROM posiciones WHERE portfolio_id = :portfolioId AND ticker = :ticker LIMIT 1")
     suspend fun getPosition(portfolioId: Long, ticker: String): PositionEntity?
@@ -45,11 +57,11 @@ interface PortfolioDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertOperation(operation: OperationEntity): Long
 
-    @Query("SELECT * FROM operaciones WHERE portfolio_id = :portfolioId ORDER BY id DESC LIMIT 40")
-    fun observeOperations(portfolioId: Long): Flow<List<OperationEntity>>
-
     @Query("SELECT * FROM cauciones WHERE portfolio_id = :portfolioId ORDER BY id DESC")
     fun observeCauciones(portfolioId: Long): Flow<List<CaucionEntity>>
+
+    @Query("SELECT * FROM cauciones")
+    suspend fun getAllCaucionesOnce(): List<CaucionEntity>
 
     @Query("SELECT * FROM cauciones WHERE id = :caucionId LIMIT 1")
     suspend fun getCaucionById(caucionId: Long): CaucionEntity?
@@ -59,6 +71,12 @@ interface PortfolioDao {
 
     @Query("UPDATE cauciones SET estado = 'LIQUIDADA' WHERE id = :caucionId AND estado = 'ACTIVA'")
     suspend fun markCaucionLiquidada(caucionId: Long): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertReview(review: PortfolioReviewEntity): Long
+
+    @Query("SELECT * FROM revisiones_cartera WHERE portfolio_id = :portfolioId ORDER BY id DESC LIMIT 10")
+    fun observeReviews(portfolioId: Long): Flow<List<PortfolioReviewEntity>>
 
     @Transaction
     suspend fun executeTradeAtomic(
@@ -194,6 +212,7 @@ interface PortfolioDao {
         nowIso: String
     ): Long {
         if (capital <= 0.0) throw IllegalArgumentException("El capital debe ser mayor a cero")
+        if (tna <= 0.0) throw IllegalArgumentException("Ingresá una TNA mayor a 0%")
         val current = getBalance(portfolioId, moneda)?.disponible ?: 0.0
         if (current < capital) {
             throw IllegalStateException("Saldo insuficiente en $moneda")
@@ -250,6 +269,9 @@ interface AlertsDao {
     @Query("SELECT * FROM alertas_precio ORDER BY id DESC")
     fun observeAlerts(): Flow<List<PriceAlertEntity>>
 
+    @Query("SELECT * FROM alertas_precio ORDER BY id DESC")
+    suspend fun getAllAlertsOnce(): List<PriceAlertEntity>
+
     @Query("SELECT * FROM alertas_precio WHERE ticker = :ticker LIMIT 1")
     suspend fun getAlertByTicker(ticker: String): PriceAlertEntity?
 
@@ -265,9 +287,27 @@ interface CustomCatalogDao {
     @Query("SELECT * FROM catalogo_custom ORDER BY creado_en DESC")
     fun observeCustomAssets(): Flow<List<CustomAssetEntity>>
 
+    @Query("SELECT * FROM catalogo_custom")
+    suspend fun getAllCustomAssetsOnce(): List<CustomAssetEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCustomAsset(asset: CustomAssetEntity)
 
     @Query("DELETE FROM catalogo_custom WHERE ticker = :ticker")
     suspend fun deleteCustomAsset(ticker: String)
+}
+
+@Dao
+interface NewsDao {
+    @Query("SELECT * FROM noticias_rag ORDER BY publicada_en DESC LIMIT 40")
+    fun observeRecentNews(): Flow<List<NewsRagEntity>>
+
+    @Query("SELECT * FROM noticias_rag WHERE titulo LIKE '%' || :query || '%' OR hecho_clave LIKE '%' || :query || '%' ORDER BY publicada_en DESC LIMIT 12")
+    suspend fun searchNews(query: String): List<NewsRagEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertNewsBatch(items: List<NewsRagEntity>)
+
+    @Query("DELETE FROM noticias_rag WHERE publicada_en < :cutoffIso")
+    suspend fun deleteOlderThan(cutoffIso: String)
 }

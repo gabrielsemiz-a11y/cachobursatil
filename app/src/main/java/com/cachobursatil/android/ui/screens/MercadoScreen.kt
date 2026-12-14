@@ -1,36 +1,35 @@
 package com.cachobursatil.android.ui.screens
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.filled.AddAlert
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -41,423 +40,320 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.cachobursatil.android.data.local.PriceAlertEntity
 import com.cachobursatil.android.data.remote.AssetCategory
-import com.cachobursatil.android.data.remote.MarketQuote
 import com.cachobursatil.android.domain.engine.CaucionCalculator
-import com.cachobursatil.android.domain.engine.FinancialRulesEngine
-import com.cachobursatil.android.ui.components.MetricPill
-import com.cachobursatil.android.ui.theme.AmberAlert
-import com.cachobursatil.android.ui.theme.CoralNegative
-import com.cachobursatil.android.ui.theme.EmeraldPositive
-import com.cachobursatil.android.ui.theme.HairlineBorder
-import com.cachobursatil.android.ui.theme.SlateCard
-import com.cachobursatil.android.ui.theme.SlateSurface
+import com.cachobursatil.android.ui.components.CachoCard
+import com.cachobursatil.android.ui.components.Formatters
+import com.cachobursatil.android.ui.components.SectionHeader
+import com.cachobursatil.android.ui.components.SelectablePill
+import com.cachobursatil.android.ui.components.StatusBadge
+import com.cachobursatil.android.ui.theme.AmberWarn
+import com.cachobursatil.android.ui.theme.CrimsonLoss
+import com.cachobursatil.android.ui.theme.CyanAccent
+import com.cachobursatil.android.ui.theme.EmeraldGain
 import com.cachobursatil.android.ui.theme.TabularNumberStyle
 import com.cachobursatil.android.ui.theme.TextPrimary
 import com.cachobursatil.android.ui.theme.TextSecondary
-import com.cachobursatil.android.ui.viewmodel.MarketSubTab
-import com.cachobursatil.android.ui.viewmodel.MarketUiState
+import com.cachobursatil.android.ui.viewmodel.MainUiState
 import java.time.LocalDate
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MercadoScreen(
-    state: MarketUiState,
-    alerts: List<PriceAlertEntity>,
-    availableArs: Double,
-    onSelectSubTab: (MarketSubTab) -> Unit,
-    onSelectCategory: (AssetCategory) -> Unit,
-    onSearchChange: (String) -> Unit,
-    onRefresh: () -> Unit,
-    onRefreshRanking: () -> Unit,
-    onQuickCaucion: (capital: Double, tna: Double, dias: Int) -> Unit,
-    onSaveAlert: (ticker: String, objetivo: Double, nota: String) -> Unit,
+    state: MainUiState,
+    onRefreshMarket: (AssetCategory) -> Unit,
+    onCreateCaucion: (Double, Double, Int) -> Unit,
+    onLoadRanking: () -> Unit,
+    onAddAlert: (String, String, String, Double, String) -> Unit,
     onDeleteAlert: (Long) -> Unit,
-    onOpenAnalysis: (String) -> Unit
+    onAnalyzeTicker: (String) -> Unit
 ) {
-    var showCaucionMonitor by remember { mutableStateOf(false) }
-    val today = remember { LocalDate.now() }
-    val (weekendDays, _) = remember(today) { CaucionCalculator.upcomingWeekendSpan(today) }
-    var selectedDays by remember { mutableIntStateOf(1) }
-    var capitalInput by remember(availableArs) {
-        mutableStateOf(if (availableArs > 0.0) availableArs.toLong().toString() else "100000")
-    }
+    var showAlertDialog by remember { mutableStateOf(false) }
+    var alertTicker by remember { mutableStateOf("") }
+    var alertPrice by remember { mutableStateOf("") }
+    var alertNote by remember { mutableStateOf("") }
 
-    val livePriceByTicker = remember(state.quotes) { state.quotes.associate { it.ticker to it.price } }
-    val filteredQuotes = remember(state.quotes, state.searchQuery) {
-        val q = state.searchQuery.trim().uppercase()
-        if (q.isEmpty()) state.quotes else state.quotes.filter { it.ticker.contains(q) }
-    }
+    var caucionDays by remember { mutableIntStateOf(1) }
+    var caucionCapitalInput by remember { mutableStateOf("100000") }
 
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (state.isLoading || state.isLoadingRanking) {
-            LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = EmeraldPositive,
-                trackColor = SlateSurface
-            )
-        }
+    val freshTna1d = state.caucionCurve.effectiveTna1Dia()
+    val effectiveTnaForDays = state.caucionCurve.rateForDays(caucionDays)
+    val isLiveCaucion = state.caucionCurve.isFreshWithinLastHour()
+    val (weekendDays, weekendDate) = remember { CaucionCalculator.upcomingWeekendSpan(LocalDate.now()) }
+    val est = CaucionCalculator.estimate(
+        capital = caucionCapitalInput.toDoubleOrNull() ?: 0.0,
+        tna = effectiveTnaForDays,
+        dias = caucionDays
+    )
 
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        // 1. MEP + Monitor de Caucion en Vivo (Regla estricta: 0,0% si no hay dato de la ultima hora)
+        item {
+            CachoCard {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MetricPill(
-                            label = "MEP",
-                            value = "$${String.format("%,.0f", state.mep.precio)}",
-                            accent = EmeraldPositive
-                        )
-                        MetricPill(
-                            label = "Caución 1d",
-                            value = "${String.format("%.1f", state.caucionCurve.tna1Dia)}%",
-                            accent = AmberAlert
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Pulso de Mercado", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            text = "MEP ${state.mep.fuente} · ${state.mep.actualizadoHora}",
+                            style = MaterialTheme.typography.bodySmall
                         )
                     }
-                    IconButton(onClick = {
-                        if (state.subTab == MarketSubTab.RANKING || state.subTab == MarketSubTab.RADAR) {
-                            onRefreshRanking()
-                        } else {
-                            onRefresh()
-                        }
-                    }) {
-                        Icon(
-                            imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Actualizar mercado",
-                            tint = TextPrimary
+                    IconButton(onClick = { onRefreshMarket(state.selectedCategory) }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Actualizar", tint = EmeraldGain)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Dólar MEP", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            text = if (state.mep.precio > 0.0) Formatters.ars(state.mep.precio) else "$ 0",
+                            style = TabularNumberStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                            color = TextPrimary
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Caución 1d (TNA)", style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            text = Formatters.pct(freshTna1d),
+                            style = TabularNumberStyle.copy(fontSize = 20.sp, fontWeight = FontWeight.Bold),
+                            color = if (isLiveCaucion) EmeraldGain else AmberWarn
+                        )
+                        Text(
+                            text = if (isLiveCaucion) "En vivo · ${state.caucionCurve.actualizadoHora}" else "Sin dato en vivo (última hora)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (isLiveCaucion) EmeraldGain else AmberWarn,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
+        }
 
-            item {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = SlateCard),
-                    border = BorderStroke(1.dp, HairlineBorder)
+        // 2. Calculadora y Monitor de Caucion 1-tap
+        item {
+            CachoCard {
+                SectionHeader(
+                    title = "Monitor de Caución (ARS)",
+                    subtitle = "Próximo finde: $weekendDays días (vence $weekendDate)"
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    SelectablePill("1 día", caucionDays == 1, { caucionDays = 1 })
+                    SelectablePill("Finde ($weekendDays d)", caucionDays == weekendDays, { caucionDays = weekendDays })
+                    SelectablePill("7 días", caucionDays == 7, { caucionDays = 7 })
+                    SelectablePill("30 días", caucionDays == 30, { caucionDays = 30 })
+                }
+
+                OutlinedTextField(
+                    value = caucionCapitalInput,
+                    onValueChange = { caucionCapitalInput = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                    label = { Text("Capital a caucionar (ARS)") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "TNA aplicada: ${Formatters.pct(effectiveTnaForDays)}",
+                            style = TabularNumberStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                            color = if (effectiveTnaForDays > 0.0) EmeraldGain else AmberWarn
+                        )
+                        Text(
+                            text = "Interés estimado: ${Formatters.ars(est.interesBruto)} · Final: ${Formatters.ars(est.montoFinal)}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            val cap = caucionCapitalInput.toDoubleOrNull() ?: 0.0
+                            onCreateCaucion(cap, effectiveTnaForDays, caucionDays)
+                        },
+                        enabled = effectiveTnaForDays > 0.0 && (caucionCapitalInput.toDoubleOrNull() ?: 0.0) > 0.0,
+                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldGain)
                     ) {
+                        Text("Caucionar")
+                    }
+                }
+            }
+        }
+
+        // 3. Cotizaciones por Categoria
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionHeader("Cotizaciones en Vivo", "Tocá un activo para analizarlo en detalle")
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(AssetCategory.entries) { cat ->
+                        SelectablePill(
+                            label = cat.label,
+                            selected = cat == state.selectedCategory,
+                            onClick = { onRefreshMarket(cat) },
+                            accent = CyanAccent
+                        )
+                    }
+                }
+            }
+        }
+
+        if (state.isLoadingMarket) {
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(12.dp),
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    CircularProgressIndicator(color = EmeraldGain)
+                }
+            }
+        } else {
+            items(state.quotes.take(20), key = { it.ticker }) { q ->
+                val chg = q.changePct ?: 0.0
+                val chgColor = if (chg >= 0.0) EmeraldGain else CrimsonLoss
+                CachoCard {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(q.ticker, style = MaterialTheme.typography.titleSmall)
+                                StatusBadge(q.moneda, CyanAccent)
+                                if (q.paridadPct != null && q.paridadPct > 104.0) {
+                                    StatusBadge("PAR >104%", CrimsonLoss)
+                                }
+                            }
+                            Text(
+                                text = "${if (q.moneda == "USD") Formatters.usd(q.price) else Formatters.ars(q.price)} · ${Formatters.pct(chg, true)}",
+                                style = TabularNumberStyle.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                                color = chgColor
+                            )
+                        }
+                        TextButton(onClick = { onAnalyzeTicker(q.ticker) }) {
+                            Text("Analizar", color = EmeraldGain)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Ranking Mensual CEDEARs y Radar Top 5
+        item {
+            CachoCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Ranking y Radar de Oportunidades", style = MaterialTheme.typography.titleMedium)
+                        Text("Rendimiento mensual y cercanía a soporte", style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedButton(
+                        onClick = onLoadRanking,
+                        enabled = !state.isLoadingRanking
+                    ) {
+                        Text(if (state.isLoadingRanking) "Cargando..." else "Explorar")
+                    }
+                }
+
+                state.rankingItems.take(5).forEach { item ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(item.ticker, style = MaterialTheme.typography.titleSmall)
+                                if (item.enZonaSoporte) StatusBadge("EN SOPORTE", EmeraldGain)
+                            }
+                            Text(
+                                text = "30d: ${Formatters.pct(item.monthlyReturnPct, true)} · ${item.megatendencia}",
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        item.soporte20dArs?.let { sup ->
+                            TextButton(onClick = {
+                                onAddAlert(item.ticker, "CEDEAR", "ARS", sup, "Soporte 20d")
+                            }) {
+                                Text("+ Alerta", color = CyanAccent)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // 5. Alertas de Precio
+        item {
+            CachoCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SectionHeader("Alertas de Precio", "Avisos al tocar zona objetivo")
+                    IconButton(onClick = { showAlertDialog = true }) {
+                        Icon(Icons.Default.AddAlert, contentDescription = "Nueva alerta", tint = CyanAccent)
+                    }
+                }
+
+                if (state.alerts.isEmpty()) {
+                    Text("Sin alertas activas.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    state.alerts.forEach { al ->
+                        val livePx = state.quotes.firstOrNull { it.ticker.equals(al.ticker, true) }?.price
+                        val inZone = livePx != null && livePx <= al.precioObjetivo
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(al.ticker, style = MaterialTheme.typography.titleSmall)
+                                    if (inZone) StatusBadge("EN ZONA", EmeraldGain)
+                                }
                                 Text(
-                                    text = "Monitor de Caución en Vivo",
-                                    color = TextPrimary,
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 15.sp
-                                )
-                                Text(
-                                    text = "${state.caucionCurve.fuente} · ${state.caucionCurve.actualizadoHora}",
-                                    color = TextSecondary,
-                                    fontSize = 11.sp
+                                    text = "Objetivo: ${Formatters.num(al.precioObjetivo, 2)} ${al.moneda}" +
+                                        if (al.nota.isNotBlank()) " · ${al.nota}" else "",
+                                    style = MaterialTheme.typography.bodySmall
                                 )
                             }
-                            OutlinedButton(
-                                onClick = { showCaucionMonitor = !showCaucionMonitor },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
-                            ) {
-                                Text(if (showCaucionMonitor) "Ocultar" else "Calcular", fontSize = 12.sp)
-                            }
-                        }
-
-                        if (showCaucionMonitor) {
-                            val tnaForDays = state.caucionCurve.rateForDays(selectedDays)
-                            val cap = capitalInput.toDoubleOrNull() ?: 0.0
-                            val estimate = CaucionCalculator.estimate(cap, tnaForDays, selectedDays, today)
-
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                FilterChip(selected = selectedDays == 1, onClick = { selectedDays = 1 }, label = { Text("1 día") })
-                                FilterChip(selected = selectedDays == weekendDays, onClick = { selectedDays = weekendDays }, label = { Text("Finde (${weekendDays}d)") })
-                                FilterChip(selected = selectedDays == 7, onClick = { selectedDays = 7 }, label = { Text("7 días") })
-                                FilterChip(selected = selectedDays == 14, onClick = { selectedDays = 14 }, label = { Text("14 días") })
-                                FilterChip(selected = selectedDays == 30, onClick = { selectedDays = 30 }, label = { Text("30 días") })
-                            }
-
-                            OutlinedTextField(
-                                value = capitalInput,
-                                onValueChange = { capitalInput = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                                label = { Text("Capital ARS (Disp: $${String.format("%,.0f", availableArs)})") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.fillMaxWidth()
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text("TNA ${String.format("%.1f", tnaForDays)}% · ${selectedDays}d", color = TextSecondary, fontSize = 12.sp)
-                                    Text(
-                                        text = "+$${String.format("%,.0f", estimate.interesBruto)} interés est.",
-                                        color = EmeraldPositive,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp,
-                                        style = TabularNumberStyle
-                                    )
-                                }
-                                Button(
-                                    onClick = { onQuickCaucion(cap, tnaForDays, selectedDays) },
-                                    enabled = cap > 0.0,
-                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPositive)
-                                ) {
-                                    Text("Caucionar", fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    MarketSubTab.entries.forEach { tab ->
-                        FilterChip(
-                            selected = state.subTab == tab,
-                            onClick = { onSelectSubTab(tab) },
-                            label = { Text(tab.label) }
-                        )
-                    }
-                }
-            }
-
-            when (state.subTab) {
-                MarketSubTab.COTIZACIONES -> {
-                    item {
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AssetCategory.entries.forEach { cat ->
-                                FilterChip(
-                                    selected = state.selectedCategory == cat,
-                                    onClick = { onSelectCategory(cat) },
-                                    label = { Text(cat.label) }
-                                )
-                            }
-                        }
-                    }
-                    item {
-                        OutlinedTextField(
-                            value = state.searchQuery,
-                            onValueChange = onSearchChange,
-                            placeholder = { Text("Buscar ticker (ej. NVDA, AL30, YMCQO)") },
-                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    items(filteredQuotes, key = { "${it.category.name}_${it.ticker}" }) { quote ->
-                        val alert = alerts.firstOrNull { it.ticker == quote.ticker }
-                        val inZone = alert != null && quote.price <= alert.precioObjetivo
-                        QuoteRowCard(quote = quote, inAlertZone = inZone, onClick = { onOpenAnalysis(quote.ticker) })
-                    }
-                }
-
-                MarketSubTab.RANKING, MarketSubTab.RADAR -> {
-                    val listToShow = if (state.subTab == MarketSubTab.RADAR) {
-                        state.rankingItems.sortedByDescending { it.enZonaSoporte }.take(5)
-                    } else {
-                        state.rankingItems
-                    }
-                    if (listToShow.isEmpty() && !state.isLoadingRanking) {
-                        item {
-                            OutlinedButton(onClick = onRefreshRanking, modifier = Modifier.fillMaxWidth()) {
-                                Text("Cargar Ranking y Radar Top 5")
-                            }
-                        }
-                    }
-                    items(listToShow, key = { it.ticker }) { item ->
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = SlateCard),
-                            border = BorderStroke(1.dp, if (item.enZonaSoporte) AmberAlert else HairlineBorder)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Text(item.ticker, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                                            if (item.enZonaSoporte) {
-                                                Surface(shape = RoundedCornerShape(6.dp), color = AmberAlert.copy(alpha = 0.2f)) {
-                                                    Text(
-                                                        "EN ZONA",
-                                                        color = AmberAlert,
-                                                        fontSize = 10.sp,
-                                                        fontWeight = FontWeight.Bold,
-                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        Text(item.megatendencia, color = TextSecondary, fontSize = 12.sp)
-                                    }
-                                    Column(horizontalAlignment = Alignment.End) {
-                                        val sign = if (item.monthlyReturnPct >= 0.0) "+" else ""
-                                        Text(
-                                            text = "$sign${String.format("%.1f", item.monthlyReturnPct)}% (30d)",
-                                            color = if (item.monthlyReturnPct >= 0.0) EmeraldPositive else CoralNegative,
-                                            fontWeight = FontWeight.Bold,
-                                            style = TabularNumberStyle
-                                        )
-                                        Text(
-                                            text = "RSI ${String.format("%.0f", item.rsi14 ?: 50.0)}",
-                                            color = TextSecondary,
-                                            fontSize = 12.sp,
-                                            style = TabularNumberStyle
-                                        )
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = { onOpenAnalysis(item.ticker) },
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text("Analizar", fontSize = 12.sp)
-                                    }
-                                    Button(
-                                        onClick = {
-                                            val sop = item.soporte20dArs ?: item.priceArs
-                                            onSaveAlert(item.ticker, sop, "Soporte técnico 20d")
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = EmeraldPositive),
-                                        modifier = Modifier.weight(1f)
-                                    ) {
-                                        Text("+ Alerta soporte", fontSize = 12.sp)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                MarketSubTab.ALERTAS -> {
-                    item {
-                        var tkAlert by remember { mutableStateOf("") }
-                        var pxAlert by remember { mutableStateOf("") }
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = SlateCard),
-                            border = BorderStroke(1.dp, HairlineBorder)
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text("Nueva alerta de precio", color = TextPrimary, fontWeight = FontWeight.SemiBold)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    OutlinedTextField(
-                                        value = tkAlert,
-                                        onValueChange = { tkAlert = it.uppercase().take(10) },
-                                        label = { Text("Ticker") },
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    OutlinedTextField(
-                                        value = pxAlert,
-                                        onValueChange = { pxAlert = it.filter { ch -> ch.isDigit() || ch == '.' } },
-                                        label = { Text("Objetivo") },
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                }
-                                Button(
-                                    onClick = {
-                                        val p = pxAlert.toDoubleOrNull() ?: 0.0
-                                        if (tkAlert.isNotBlank() && p > 0.0) {
-                                            onSaveAlert(tkAlert, p, "Alerta manual")
-                                            tkAlert = ""
-                                            pxAlert = ""
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldPositive),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Text("Guardar alerta")
-                                }
-                            }
-                        }
-                    }
-                    items(alerts, key = { it.id }) { alert ->
-                        val live = livePriceByTicker[alert.ticker]
-                        val inZone = live != null && live <= alert.precioObjetivo
-                        Card(
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = SlateCard),
-                            border = BorderStroke(1.dp, if (inZone) AmberAlert else HairlineBorder)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(14.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Text(alert.ticker, color = TextPrimary, fontWeight = FontWeight.Bold)
-                                        if (inZone) {
-                                            Surface(shape = RoundedCornerShape(6.dp), color = AmberAlert.copy(alpha = 0.2f)) {
-                                                Text(
-                                                    "EN ZONA",
-                                                    color = AmberAlert,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
-                                        }
-                                    }
-                                    Text(
-                                        text = "Objetivo: $${String.format("%,.2f", alert.precioObjetivo)} · ${alert.nota}",
-                                        color = TextSecondary,
-                                        fontSize = 12.sp,
-                                        style = TabularNumberStyle
-                                    )
-                                }
-                                IconButton(onClick = { onDeleteAlert(alert.id) }) {
-                                    Icon(Icons.Rounded.Delete, contentDescription = "Borrar alerta", tint = CoralNegative)
-                                }
+                            IconButton(onClick = { onDeleteAlert(al.id) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Borrar", tint = CrimsonLoss)
                             }
                         }
                     }
@@ -465,91 +361,49 @@ fun MercadoScreen(
             }
         }
     }
-}
 
-@Composable
-private fun QuoteRowCard(
-    quote: MarketQuote,
-    inAlertZone: Boolean,
-    onClick: () -> Unit
-) {
-    val isOverheatedOn = quote.category == AssetCategory.ON &&
-        FinancialRulesEngine.isOnParityOverheated(quote.paridadPct)
-
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = SlateCard),
-        border = BorderStroke(1.dp, if (isOverheatedOn || inAlertZone) AmberAlert else HairlineBorder)
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(quote.ticker, color = TextPrimary, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                    if (inAlertZone) {
-                        Surface(shape = RoundedCornerShape(6.dp), color = AmberAlert.copy(alpha = 0.2f)) {
-                            Text(
-                                text = "EN ZONA",
-                                color = AmberAlert,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    } else if (isOverheatedOn) {
-                        Surface(shape = RoundedCornerShape(6.dp), color = AmberAlert.copy(alpha = 0.2f)) {
-                            Text(
-                                text = "PARIDAD >104%",
-                                color = AmberAlert,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-                }
-                Text("${quote.category.label} · ${quote.moneda}", color = TextSecondary, fontSize = 12.sp)
-            }
-
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    text = "${if (quote.moneda == "USD") "USD " else "$"}${String.format("%,.2f", quote.price)}",
-                    color = TextPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 15.sp,
-                    style = TabularNumberStyle
-                )
-                val pct = quote.changePct
-                if (pct != null && (quote.category == AssetCategory.CEDEAR || quote.category == AssetCategory.ACCION)) {
-                    val color = if (pct >= 0.0) EmeraldPositive else CoralNegative
-                    val sign = if (pct >= 0.0) "+" else ""
-                    Text(
-                        text = "$sign${String.format("%.2f", pct)}%",
-                        color = color,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        style = TabularNumberStyle
+    if (showAlertDialog) {
+        AlertDialog(
+            onDismissRequest = { showAlertDialog = false },
+            title = { Text("Nueva alerta de precio") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = alertTicker,
+                        onValueChange = { alertTicker = it.uppercase() },
+                        label = { Text("Ticker (ej. NVDA)") },
+                        singleLine = true
                     )
-                } else if (quote.paridadPct != null) {
-                    Text(
-                        text = "Paridad ${String.format("%.1f", quote.paridadPct)}%",
-                        color = if (isOverheatedOn) AmberAlert else TextSecondary,
-                        fontSize = 12.sp,
-                        style = TabularNumberStyle
+                    OutlinedTextField(
+                        value = alertPrice,
+                        onValueChange = { alertPrice = it.filter { ch -> ch.isDigit() || ch == '.' } },
+                        label = { Text("Precio objetivo") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = alertNote,
+                        onValueChange = { alertNote = it },
+                        label = { Text("Nota opcional") },
+                        singleLine = true
                     )
                 }
+            },
+            confirmButton = {
+                Button(onClick = {
+                    val px = alertPrice.toDoubleOrNull() ?: 0.0
+                    onAddAlert(alertTicker, "CEDEAR", "ARS", px, alertNote)
+                    alertTicker = ""
+                    alertPrice = ""
+                    alertNote = ""
+                    showAlertDialog = false
+                }) {
+                    Text("Guardar")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAlertDialog = false }) { Text("Cancelar") }
             }
-        }
+        )
     }
 }

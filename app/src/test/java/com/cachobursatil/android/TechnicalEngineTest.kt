@@ -18,17 +18,16 @@ class TechnicalEngineTest {
     @Test
     fun rsiRisingSeriesIsHigh() {
         val closes = List(30) { 100.0 + it * 2.0 }
-        val rsi = TechnicalEngine.computeRsi14(closes)
-        assertTrue(rsi > 80.0)
+        assertTrue(TechnicalEngine.computeRsi14(closes) > 80.0)
     }
 
     @Test
-    fun analyzeSeriesProducesValidGaugeAndSupport() {
+    fun analyzeSeriesProducesValidGaugeSupportAndVolatility() {
         val closes = List(60) { 100.0 + it * 0.5 }
         val snap = TechnicalEngine.analyzeSeries("MELI", "USD", closes)
         assertEquals("MELI", snap.ticker)
         assertTrue(snap.soporte20d > 0.0)
-        assertTrue(snap.monthlyReturnPct > 0.0)
+        assertTrue(snap.annualizedVolatilityPct >= 5.0)
         assertEquals("Fintech y LatAm", snap.megatendencia)
     }
 }

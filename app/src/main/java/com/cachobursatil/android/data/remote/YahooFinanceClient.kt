@@ -35,12 +35,7 @@ class YahooFinanceClient(
         val clean = ticker.trim().uppercase()
         if (clean.isEmpty()) return@withContext null
 
-        val candidates = if (clean.endsWith(".BA")) {
-            listOf(clean)
-        } else {
-            listOf(clean, "$clean.BA")
-        }
-
+        val candidates = if (clean.endsWith(".BA")) listOf(clean) else listOf(clean, "$clean.BA")
         for (sym in candidates) {
             val parsed = fetchSingleSymbol(sym)
             if (parsed != null && parsed.closes.size >= 15) {
@@ -54,7 +49,7 @@ class YahooFinanceClient(
         val url = "https://query1.finance.yahoo.com/v8/finance/chart/$symbol?range=1y&interval=1d"
         val req = Request.Builder()
             .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) CachoBursatil/2.0")
+            .header("User-Agent", "Mozilla/5.0 (Android 14; Mobile) CachoBursatil/3.0")
             .build()
         return try {
             client.newCall(req).execute().use { res ->
@@ -64,7 +59,6 @@ class YahooFinanceClient(
                 val result = root["chart"]?.jsonObject
                     ?.get("result")?.jsonArray
                     ?.firstOrNull()?.jsonObject ?: return null
-
                 val meta = result["meta"]?.jsonObject
                 val currency = meta?.get("currency")?.jsonPrimitive?.content ?: "USD"
                 val quote = result["indicators"]?.jsonObject

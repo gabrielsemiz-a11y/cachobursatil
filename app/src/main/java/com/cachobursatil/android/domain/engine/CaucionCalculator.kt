@@ -15,31 +15,17 @@ data class CaucionEstimate(
 
 object CaucionCalculator {
     private val fixedArHolidays = setOf(
-        1 to 1,
-        3 to 24,
-        4 to 2,
-        5 to 1,
-        5 to 25,
-        6 to 20,
-        7 to 9,
-        12 to 8,
-        12 to 25
+        1 to 1, 3 to 24, 4 to 2, 5 to 1, 5 to 25,
+        6 to 20, 7 to 9, 12 to 8, 12 to 25
     )
 
     fun isBusinessDayAr(date: LocalDate, extraHolidays: Set<LocalDate> = emptySet()): Boolean {
-        if (date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY) {
-            return false
-        }
-        if ((date.monthValue to date.dayOfMonth) in fixedArHolidays) {
-            return false
-        }
+        if (date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY) return false
+        if ((date.monthValue to date.dayOfMonth) in fixedArHolidays) return false
         return date !in extraHolidays
     }
 
-    fun nextBusinessDaySpan(
-        from: LocalDate,
-        extraHolidays: Set<LocalDate> = emptySet()
-    ): Pair<Int, LocalDate> {
+    fun nextBusinessDaySpan(from: LocalDate, extraHolidays: Set<LocalDate> = emptySet()): Pair<Int, LocalDate> {
         var cursor = from.plusDays(1)
         while (!isBusinessDayAr(cursor, extraHolidays)) {
             cursor = cursor.plusDays(1)
@@ -48,10 +34,7 @@ object CaucionCalculator {
         return days to cursor
     }
 
-    fun upcomingWeekendSpan(
-        from: LocalDate,
-        extraHolidays: Set<LocalDate> = emptySet()
-    ): Pair<Int, LocalDate> {
+    fun upcomingWeekendSpan(from: LocalDate, extraHolidays: Set<LocalDate> = emptySet()): Pair<Int, LocalDate> {
         var friday = from
         while (friday.dayOfWeek != DayOfWeek.FRIDAY) {
             friday = friday.plusDays(1)
@@ -59,12 +42,7 @@ object CaucionCalculator {
         return nextBusinessDaySpan(friday, extraHolidays)
     }
 
-    fun estimate(
-        capital: Double,
-        tna: Double,
-        dias: Int,
-        startDate: LocalDate = LocalDate.now()
-    ): CaucionEstimate {
+    fun estimate(capital: Double, tna: Double, dias: Int, startDate: LocalDate = LocalDate.now()): CaucionEstimate {
         val safeCapital = capital.coerceAtLeast(0.0)
         val safeTna = tna.coerceAtLeast(0.0)
         val safeDays = dias.coerceAtLeast(1)

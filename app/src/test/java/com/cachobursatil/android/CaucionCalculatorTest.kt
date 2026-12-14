@@ -1,7 +1,10 @@
 package com.cachobursatil.android
 
+import com.cachobursatil.android.data.remote.CaucionCurveSnapshot
 import com.cachobursatil.android.domain.engine.CaucionCalculator
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.LocalDate
 
@@ -18,19 +21,34 @@ class CaucionCalculatorTest {
     }
 
     @Test
-    fun nextBusinessDaySpanHandlesRegularWeekend() {
+    fun staleCaucionRateOlderThanOneHourReturnsZero() {
+        val now = 10_000_000L
+        val stale = CaucionCurveSnapshot(
+            tna1Dia = 28.5,
+            curva = emptyList(),
+            fuente = "Data912",
+            actualizadoHora = "11:00",
+            fetchedAtEpochMs = now - 3_700_000L // > 1 hora
+        )
+        assertFalse(stale.isFreshWithinLastHour(now))
+        assertEquals(0.0, stale.effectiveTna1Dia(now), 0.001)
+        assertEquals(0.0, stale.rateForDays(7, now), 0.001)
+
+        val fresh = stale.copy(fetchedAtEpochMs = now - 600_000L) // 10 min
+        assertTrue(fresh.isFreshWithinLastHour(now))
+        assertEquals(28.5, fresh.effectiveTna1Dia(now), 0.001)
+    }
+
+    @Test
+    fun nextBusinessDaySpanHandlesRegularAndLongWeekend() {
         val friday = LocalDate.of(2026, 12, 11)
         val (days, nextDay) = CaucionCalculator.nextBusinessDaySpan(friday)
         assertEquals(3, days)
         assertEquals(LocalDate.of(2026, 12, 14), nextDay)
-    }
 
-    @Test
-    fun nextBusinessDaySpanHandlesLongWeekendWithHoliday() {
-        val friday = LocalDate.of(2026, 12, 11)
         val extra = setOf(LocalDate.of(2026, 12, 14))
-        val (days, nextDay) = CaucionCalculator.nextBusinessDaySpan(friday, extra)
-        assertEquals(4, days)
-        assertEquals(LocalDate.of(2026, 12, 15), nextDay)
+        val (longDays, longNext) = CaucionCalculator.nextBusinessDaySpan(friday, extra)
+        assertEquals(4, longDays)
+        assertEquals(LocalDate.of(2026, 12, 15), longNext)
     }
 }
