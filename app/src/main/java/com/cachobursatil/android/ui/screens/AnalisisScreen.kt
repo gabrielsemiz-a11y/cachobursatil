@@ -145,8 +145,10 @@ fun AnalisisScreen(
 
                 OutlinedTextField(
                     value = tickerInput,
-                    onValueChange = { raw ->
-                        tickerInput = raw.uppercase().filter { it.isLetterOrDigit() || it == '.' || it == '-' }.take(12)
+                    onValueChange = { raw: String ->
+                        tickerInput = raw.uppercase().filter { ch: Char ->
+                            ch.isLetterOrDigit() || ch == '.' || ch == '-'
+                        }.take(12)
                     },
                     label = { Text("Especie", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingText = { Text("Ej: AAPL, GGAL, AL30, YMCQO", color = TextSecondary) },
