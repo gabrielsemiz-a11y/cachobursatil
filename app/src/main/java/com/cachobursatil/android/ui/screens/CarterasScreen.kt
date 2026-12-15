@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -62,6 +63,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -70,6 +72,7 @@ import com.cachobursatil.android.data.local.CaucionEntity
 import com.cachobursatil.android.data.local.OperationEntity
 import com.cachobursatil.android.data.local.PortfolioEntity
 import com.cachobursatil.android.data.local.PositionEntity
+import com.cachobursatil.android.data.remote.MarketQuote
 import com.cachobursatil.android.domain.engine.ArNumberParser
 import com.cachobursatil.android.domain.engine.CaucionCalculator
 import com.cachobursatil.android.domain.engine.FixedIncomeEvaluator
@@ -98,6 +101,7 @@ import com.cachobursatil.android.ui.theme.TabularNumberStyle
 import com.cachobursatil.android.ui.theme.TextPrimary
 import com.cachobursatil.android.ui.theme.TextSecondary
 import com.cachobursatil.android.ui.viewmodel.MainUiState
+import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -136,6 +140,7 @@ fun CarterasScreen(
         tipoAjuste: String, esquemaPago: String, legislacion: String, cuponAnual: Double
     ) -> Unit,
     onClearTradePrefill: () -> Unit,
+    onLookupTradeQuote: (ticker: String, currency: String, assetType: String) -> Unit,
     onCreateCaucion: (capital: Double, requestedDays: Int) -> Unit,
     onLiquidateCaucion: (Long) -> Unit,
     onQuickDecision: (String) -> Unit,
@@ -267,16 +272,9 @@ fun CarterasScreen(
             item(key = "positions_empty") {
                 CachoCard {
                     Text(
-                        text = "Todavía no tenés activos cargados en esta cartera.",
+                        text = "Todavía no tenés activos cargados en esta cartera. Usá el bloque superior para evaluar y cargar tu primera operación.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = TextSecondary
-                    )
-                    ActionPillButton(
-                        text = "Registrar compra",
-                        onClick = { tradeDraft = TradeDraft(lado = "COMPRA") },
-                        containerColor = EmeraldGain,
-                        contentColor = Color(0xFF041C14),
-                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -481,9 +479,13 @@ fun CarterasScreen(
     tradeDraft?.let { draft ->
         TradeOperationDialog(
             initialDraft = draft,
+            portfolioName = state.activePortfolio?.nombre ?: "Cartera activa",
             brokerFeePct = state.settings.brokerFeePct,
             cashArs = state.valuation.cashArs,
             cashUsd = state.valuation.cashUsd,
+            liveQuote = state.tradeQuoteLookup,
+            isLookingUpQuote = state.isLookingUpTradeQuote,
+            onLookupQuote = onLookupTradeQuote,
             onDismiss = {
                 tradeDraft = null
                 onClearTradePrefill()
@@ -885,9 +887,13 @@ private fun DecidirYOperarCard(
 
         OutlinedTextField(
             value = tickerInput,
-            onValueChange = onTickerChange,
-            label = { Text("Especie (ej. SPY, AL30, YMCQO)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            onValueChange = { onTickerChange(it.filter { ch -> ch.isLetterOrDigit() || ch == '.' || ch == '-' }) },
+            label = { Text("Especie (ej. SPY, NVDA, AL30)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Characters,
+                autoCorrectEnabled = false
+            ),
             modifier = Modifier.fillMaxWidth(),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = CyanAccent,
@@ -999,44 +1005,21 @@ private fun QuickDecisionResultBox(
                 FixedIncomeAssessmentCard(assessment = fi)
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            OutlinedButton(
+                onClick = onOpenFullAnalysis,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.6f))
             ) {
-                OutlinedButton(
-                    onClick = onOpenFullAnalysis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.6f))
-                ) {
-                    Text(
-                        text = "Ver análisis",
-                        color = CyanAccent,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Button(
-                    onClick = onOperateTicker,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = EmeraldGain,
-                        contentColor = Color(0xFF041C14)
-                    )
-                ) {
-                    Text(
-                        text = "Operar ${res.ticker}",
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
+                Text(
+                    text = "Ver análisis completo de ${res.ticker}",
+                    color = CyanAccent,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
@@ -1931,15 +1914,39 @@ private fun AdjustBalanceDialog(
 @Composable
 private fun TradeOperationDialog(
     initialDraft: TradeDraft,
+    portfolioName: String,
     brokerFeePct: Double,
     cashArs: Double,
     cashUsd: Double,
+    liveQuote: MarketQuote?,
+    isLookingUpQuote: Boolean,
+    onLookupQuote: (ticker: String, currency: String, assetType: String) -> Unit,
     onDismiss: () -> Unit,
     onConfirm: (TradeDraft) -> Unit
 ) {
     var draft by remember(initialDraft) { mutableStateOf(initialDraft) }
+    var userEditedPrice by remember(initialDraft) { mutableStateOf(false) }
     val isFixedIncome = draft.tipo in setOf("BONO", "LETRA", "ON")
     var showFixedIncomeFields by remember(initialDraft) { mutableStateOf(isFixedIncome) }
+
+    // Búsqueda automática de cotización y caja de puntas al cambiar especie, moneda o instrumento
+    LaunchedEffect(draft.ticker, draft.moneda, draft.tipo) {
+        val clean = draft.ticker.trim().uppercase()
+        if (clean.length >= 2) {
+            delay(300)
+            onLookupQuote(clean, draft.moneda, draft.tipo)
+        }
+    }
+
+    // Autocompleta el precio unitario cuando llega la cotización en vivo
+    LaunchedEffect(liveQuote) {
+        if (liveQuote != null && liveQuote.price > 0.0 && !userEditedPrice) {
+            draft = draft.copy(
+                precioText = formatEditableNumber(liveQuote.price),
+                escalaVn = if (isFixedIncome) liveQuote.escalaVn else 1
+            )
+        }
+    }
 
     val parsedQty = ArNumberParser.parse(draft.cantidadText) ?: 0.0
     val parsedPrice = ArNumberParser.parse(draft.precioText) ?: 0.0
@@ -1947,7 +1954,15 @@ private fun TradeOperationDialog(
     val gross = parsedQty * parsedPrice * unitFactor
     val fee = gross * (brokerFeePct.coerceAtLeast(0.0) / 100.0)
     val totalNet = if (draft.lado == "COMPRA") gross + fee else (gross - fee).coerceAtLeast(0.0)
-    val canSubmit = draft.ticker.trim().isNotBlank() && parsedQty > 0.0 && parsedPrice > 0.0
+    val availableCash = if (draft.moneda == "ARS") cashArs else cashUsd
+    val exceedsCash = draft.lado == "COMPRA" && totalNet > availableCash + 0.01
+    val canSubmit = draft.ticker.trim().isNotBlank() && parsedQty > 0.0 && parsedPrice > 0.0 && !exceedsCash
+    val qtyStep = if (isFixedIncome && draft.escalaVn == 100) 100.0 else 1.0
+
+    fun adjustQty(delta: Double) {
+        val next = (parsedQty + delta).coerceAtLeast(0.0)
+        draft = draft.copy(cantidadText = if (next <= 0.0) "" else formatEditableNumber(next))
+    }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1968,12 +1983,19 @@ private fun TradeOperationDialog(
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Text(
-                    text = if (draft.lado == "COMPRA") "Registrar compra" else "Registrar venta",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = TextPrimary,
-                    fontWeight = FontWeight.Bold
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = if (draft.lado == "COMPRA") "Registrar compra" else "Registrar venta",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = TextPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Cartera: $portfolioName",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = CyanAccent
+                    )
+                }
 
                 // Lado: Compra / Venta
                 Row(
@@ -2008,9 +2030,17 @@ private fun TradeOperationDialog(
 
                 OutlinedTextField(
                     value = draft.ticker,
-                    onValueChange = { draft = draft.copy(ticker = it.uppercase()) },
-                    label = { Text("Especie (ej. SPY, AL30, YMCQO)") },
+                    onValueChange = { raw ->
+                        userEditedPrice = false
+                        val clean = raw.uppercase().filter { ch -> ch.isLetterOrDigit() || ch == '.' || ch == '-' }
+                        draft = draft.copy(ticker = clean)
+                    },
+                    label = { Text("Especie (ej. SPY, NVDA, AL30)") },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        autoCorrectEnabled = false
+                    ),
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = CyanAccent,
@@ -2037,6 +2067,7 @@ private fun TradeOperationDialog(
                         FilterChip(
                             selected = selected,
                             onClick = {
+                                userEditedPrice = false
                                 val nextFi = code in setOf("BONO", "LETRA", "ON")
                                 draft = draft.copy(
                                     tipo = code,
@@ -2067,7 +2098,12 @@ private fun TradeOperationDialog(
                         val selected = draft.moneda == cur
                         FilterChip(
                             selected = selected,
-                            onClick = { draft = draft.copy(moneda = cur) },
+                            onClick = {
+                                if (draft.moneda != cur) {
+                                    userEditedPrice = false
+                                    draft = draft.copy(moneda = cur, precioText = "")
+                                }
+                            },
                             modifier = Modifier.heightIn(min = 48.dp),
                             label = { Text(cur, fontWeight = FontWeight.Bold) },
                             colors = FilterChipDefaults.filterChipColors(
@@ -2080,15 +2116,155 @@ private fun TradeOperationDialog(
                     }
                 }
 
-                ArDecimalField(
-                    value = draft.cantidadText,
-                    onValueChange = { draft = draft.copy(cantidadText = it) },
-                    label = if (isFixedIncome) "Cantidad (VN)" else "Cantidad"
+                // Caja de puntas en vivo (tocar una punta carga el precio unitario)
+                if (isLookingUpQuote) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = CyanAccent)
+                        Text(
+                            text = "Buscando cotización y caja de puntas...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                    }
+                } else if (liveQuote != null && liveQuote.price > 0.0) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = CardElevated,
+                        border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f))
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "Caja de puntas (${liveQuote.ticker} · ${liveQuote.currency}) — tocá para cargar",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = CyanAccent,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (liveQuote.bid > 0.0) {
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = {
+                                            userEditedPrice = true
+                                            draft = draft.copy(precioText = formatEditableNumber(liveQuote.bid))
+                                        },
+                                        label = {
+                                            Text(
+                                                text = "Compra: ${Formatters.money(liveQuote.bid, liveQuote.currency)}",
+                                                style = TabularNumberStyle.copy(color = EmeraldGain, fontWeight = FontWeight.SemiBold)
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(containerColor = CardDark)
+                                    )
+                                }
+                                if (liveQuote.ask > 0.0) {
+                                    FilterChip(
+                                        selected = false,
+                                        onClick = {
+                                            userEditedPrice = true
+                                            draft = draft.copy(precioText = formatEditableNumber(liveQuote.ask))
+                                        },
+                                        label = {
+                                            Text(
+                                                text = "Venta: ${Formatters.money(liveQuote.ask, liveQuote.currency)}",
+                                                style = TabularNumberStyle.copy(color = CrimsonLoss, fontWeight = FontWeight.SemiBold)
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(containerColor = CardDark)
+                                    )
+                                }
+                                FilterChip(
+                                    selected = false,
+                                    onClick = {
+                                        userEditedPrice = true
+                                        draft = draft.copy(precioText = formatEditableNumber(liveQuote.price))
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "Último: ${Formatters.money(liveQuote.price, liveQuote.currency)}",
+                                            style = TabularNumberStyle.copy(color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(containerColor = CardDark)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Selector de Cantidad con botones − y + + atajos rápidos
+                Text(
+                    text = if (isFixedIncome) "Cantidad (VN)" else "Cantidad",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = TextSecondary
                 )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = { adjustQty(-qtyStep) },
+                        enabled = parsedQty > 0.0,
+                        modifier = Modifier.heightIn(min = 54.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, BorderSubtle)
+                    ) {
+                        Text("−", style = MaterialTheme.typography.titleLarge, color = TextPrimary, fontWeight = FontWeight.Bold)
+                    }
+
+                    ArDecimalField(
+                        value = draft.cantidadText,
+                        onValueChange = { draft = draft.copy(cantidadText = it) },
+                        label = "Cant.",
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    OutlinedButton(
+                        onClick = { adjustQty(qtyStep) },
+                        modifier = Modifier.heightIn(min = 54.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, EmeraldGain.copy(alpha = 0.6f))
+                    ) {
+                        Text("+", style = MaterialTheme.typography.titleLarge, color = EmeraldGain, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                val quickSteps = if (isFixedIncome && draft.escalaVn == 100) {
+                    listOf(100.0 to "+100", 500.0 to "+500", 1000.0 to "+1.000")
+                } else {
+                    listOf(5.0 to "+5", 10.0 to "+10", 50.0 to "+50")
+                }
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    quickSteps.forEach { (stepVal, stepLabel) ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { adjustQty(stepVal) },
+                            label = { Text(stepLabel, style = TabularNumberStyle.copy(color = CyanAccent, fontWeight = FontWeight.SemiBold)) },
+                            colors = FilterChipDefaults.filterChipColors(containerColor = CardElevated)
+                        )
+                    }
+                }
 
                 ArDecimalField(
                     value = draft.precioText,
-                    onValueChange = { draft = draft.copy(precioText = it) },
+                    onValueChange = {
+                        userEditedPrice = true
+                        draft = draft.copy(precioText = it)
+                    },
                     label = if (isFixedIncome && draft.escalaVn == 100) "Precio c/100 VN (${draft.moneda})" else "Precio unitario (${draft.moneda})",
                     supportingHint = "Disponible: ${if (draft.moneda == "ARS") Formatters.ars(cashArs) else Formatters.usd(cashUsd)}"
                 )
@@ -2127,7 +2303,6 @@ private fun TradeOperationDialog(
                             }
 
                             if (showFixedIncomeFields) {
-                                // Escala c/100 VN
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -2258,24 +2433,36 @@ private fun TradeOperationDialog(
                     }
                 }
 
-                // Resumen estimado de la operación
-                if (gross > 0.0) {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        color = CardElevated
+                // Resumen en vivo del dinero total (actualiza al tocar − o +)
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                    color = CardElevated,
+                    border = BorderStroke(
+                        1.dp,
+                        if (exceedsCash) CrimsonLoss.copy(alpha = 0.7f) else BorderSubtle
+                    )
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Text(
-                                text = "Bruto: ${Formatters.money(gross, draft.moneda)} · Arancel (${Formatters.pct(brokerFeePct, false)}): ${Formatters.money(fee, draft.moneda)}",
-                                style = TabularNumberStyle.copy(color = TextSecondary, fontSize = MaterialTheme.typography.bodySmall.fontSize)
+                        Text(
+                            text = "Subtotal: ${Formatters.money(gross, draft.moneda)} · Arancel (${Formatters.pct(brokerFeePct, false)}): ${Formatters.money(fee, draft.moneda)}",
+                            style = TabularNumberStyle.copy(color = TextSecondary, fontSize = MaterialTheme.typography.bodySmall.fontSize)
+                        )
+                        Text(
+                            text = "${if (draft.lado == "COMPRA") "Total a pagar" else "Total a recibir"}: ${Formatters.money(totalNet, draft.moneda)}",
+                            style = TabularNumberStyle.copy(
+                                color = if (exceedsCash) CrimsonLoss else EmeraldGain,
+                                fontWeight = FontWeight.Bold
                             )
+                        )
+                        if (exceedsCash) {
                             Text(
-                                text = "Total neto estimado: ${Formatters.money(totalNet, draft.moneda)}",
-                                style = TabularNumberStyle.copy(color = TextPrimary, fontWeight = FontWeight.Bold)
+                                text = "Supera tu saldo disponible en ${draft.moneda}.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = CrimsonLoss
                             )
                         }
                     }
@@ -2292,7 +2479,7 @@ private fun TradeOperationDialog(
                             .heightIn(min = 48.dp),
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Cancelar", color = TextSecondary)
+                        Text("Cancelar", color = TextSecondary, maxLines = 1)
                     }
                     Button(
                         onClick = { onConfirm(draft) },
@@ -2307,10 +2494,9 @@ private fun TradeOperationDialog(
                         )
                     ) {
                         Text(
-                            text = if (draft.lado == "COMPRA") "Confirmar compra" else "Confirmar venta",
+                            text = "Confirmar",
                             fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = 1
                         )
                     }
                 }

@@ -108,6 +108,20 @@ data class RadarOpportunity(
     val isInZone: Boolean
 )
 
+data class FixedIncomeOpportunity(
+    val ticker: String,
+    val assetType: String,
+    val currency: String,
+    val price100Vn: Double,
+    val tipoAjusteLabel: String,
+    val tirLabel: String,
+    val vencimientoLabel: String,
+    val veredictoCorto: String,
+    val cobro100k: Double,
+    val isOpportunity: Boolean,
+    val sortScore: Double
+)
+
 data class ConnectionCheckResult(
     val service: String,
     val ok: Boolean,

@@ -158,6 +158,7 @@ fun AnalisisScreen(
                         )
                     },
                     singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Characters,
                         imeAction = ImeAction.Search
@@ -362,21 +363,47 @@ fun AnalisisScreen(
                 )
             }
 
-            // 3. Evaluación de Renta Fija / ON
+            // 3. Evaluación de Renta Fija / ON + Contexto Macro
             result.fixedIncome?.let { assessment ->
+                result.macroSnapshot?.let { macro ->
+                    item(key = "macro_context") {
+                        CachoCard(borderColor = CyanAccent.copy(alpha = 0.4f)) {
+                            Text(
+                                text = "Contexto de inflación y licitaciones",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = CyanAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = macro.formatForUi(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextPrimary
+                            )
+                            if (macro.auctionSummary.isNotBlank()) {
+                                Text(
+                                    text = macro.auctionSummary,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = TextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
                 item(key = "renta_fija") {
                     FixedIncomeAssessmentCard(assessment = assessment)
                 }
             }
 
-            // 4. Gráfico Técnico y Termómetro
-            item(key = "tecnico") {
-                TechnicalAndChartCard(
-                    result = result,
-                    selectedRange = state.analysisRange,
-                    isAnalyzing = state.isAnalyzing,
-                    onChangeRange = onChangeRange
-                )
+            // 4. Gráfico Técnico y Termómetro (solo para Renta Variable: CEDEARs y Acciones)
+            if (result.fixedIncome == null) {
+                item(key = "tecnico") {
+                    TechnicalAndChartCard(
+                        result = result,
+                        selectedRange = state.analysisRange,
+                        isAnalyzing = state.isAnalyzing,
+                        onChangeRange = onChangeRange
+                    )
+                }
             }
 
             // 5. Las 5 Premisas de Inversión

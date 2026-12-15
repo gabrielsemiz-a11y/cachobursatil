@@ -29,6 +29,7 @@ import com.cachobursatil.android.data.remote.MepQuote
 import com.cachobursatil.android.data.remote.NewsApiClient
 import com.cachobursatil.android.data.remote.PcSyncClient
 import com.cachobursatil.android.data.remote.ProviderTestResult
+import com.cachobursatil.android.data.remote.FixedIncomeOpportunity
 import com.cachobursatil.android.data.remote.RadarOpportunity
 import com.cachobursatil.android.data.remote.YahooFinanceClient
 import com.cachobursatil.android.data.security.AiProviderOption
@@ -42,7 +43,12 @@ import com.cachobursatil.android.domain.engine.BackupPreview
 import com.cachobursatil.android.domain.engine.CaucionCalculator
 import com.cachobursatil.android.domain.engine.CsvExporter
 import com.cachobursatil.android.domain.engine.FullAnalysisResult
+import com.cachobursatil.android.domain.engine.FixedIncomeCatalog
+import com.cachobursatil.android.domain.engine.FixedIncomeEvaluator
+import com.cachobursatil.android.domain.engine.FixedIncomeSignal
 import com.cachobursatil.android.domain.engine.LegendsKnowledgeBase
+import com.cachobursatil.android.domain.engine.MacroContextEngine
+import com.cachobursatil.android.domain.engine.MacroSnapshot
 import com.cachobursatil.android.domain.engine.PdfReportGenerator
 import com.cachobursatil.android.domain.engine.PortfolioAuditEngine
 import com.cachobursatil.android.domain.engine.PortfolioHealthReport
@@ -52,6 +58,7 @@ import com.cachobursatil.android.domain.engine.TechnicalEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -101,6 +108,8 @@ data class MainUiState(
         mepLive = 0.0, hasLiveMep = false, totalPnlArs = 0.0, totalPnlPct = 0.0, positions = emptyList()
     ),
     val tradePrefill: TradePrefill? = null,
+    val tradeQuoteLookup: MarketQuote? = null,
+    val isLookingUpTradeQuote: Boolean = false,
     // Quick decision directly inside Carteras
     val quickDecisionLoading: Boolean = false,
     val quickDecisionResult: FullAnalysisResult? = null,
@@ -114,6 +123,8 @@ data class MainUiState(
     val caucionCurve: CaucionCurve = CaucionCurve(),
     val isBymaOpen: Boolean = false,
     val radarOpportunities: List<RadarOpportunity> = emptyList(),
+    val fixedIncomeOpportunities: List<FixedIncomeOpportunity> = emptyList(),
+    val macroSnapshot: MacroSnapshot = MacroSnapshot(),
     val isLoadingRadar: Boolean = false,
     val alerts: List<PriceAlertEntity> = emptyList(),
     val customAssets: List<CustomAssetEntity> = emptyList(),
@@ -167,6 +178,7 @@ class MainViewModel(
     private val cloudAiClient: CloudAiClient,
     private val analysisOrchestrator: AnalysisOrchestrator,
     private val legendsKnowledgeBase: LegendsKnowledgeBase,
+    private val macroContextEngine: MacroContextEngine,
     private val pcSyncClient: PcSyncClient,
     private val connectionTester: ConnectionTester,
     private val backupManager: BackupManager
@@ -180,13 +192,15 @@ class MainViewModel(
         MainUiState(
             settings = securePrefs.getSnapshot(),
             isBymaOpen = marketApiClient.isBymaMarketOpenNow(),
-            globalFivePremises = legendsKnowledgeBase.globalFivePremises()
+            globalFivePremises = legendsKnowledgeBase.globalFivePremises(),
+            macroSnapshot = macroContextEngine.getCachedOrDefault(securePrefs.getSnapshot().cerMonthlyPct)
         )
     )
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
 
     private var analysisJob: Job? = null
     private var quickDecisionJob: Job? = null
+    private var tradeLookupJob: Job? = null
     private var localDownloadObserveJob: Job? = null
 
     init {
@@ -288,7 +302,7 @@ class MainViewModel(
             positions = st.positions,
             cauciones = st.cauciones,
             mepPrice = mep,
-            inflationMonthlyPct = st.settings.cerMonthlyPct,
+            inflationMonthlyPct = st.macroSnapshot.inflationMonthlyPct,
             hasLiveCaucionRate = st.caucionCurve.isFreshWithinLastHour()
         )
         _uiState.update { it.copy(valuation = valuation, auditReport = audit) }
@@ -395,6 +409,72 @@ class MainViewModel(
     fun refreshRadarOpportunities() {
         viewModelScope.launch {
             _uiState.update { it.copy(isLoadingRadar = true) }
+
+            val macro = withContext(Dispatchers.IO) {
+                runCatching { macroContextEngine.refreshIfNeeded(_uiState.value.settings.cerMonthlyPct) }
+                    .getOrElse { _uiState.value.macroSnapshot }
+            }
+
+            // 1. Buscar oportunidades en Renta Fija (Bonos, Letras, Duales, ONs) usando cotizaciones en vivo
+            val fiResults = withContext(Dispatchers.IO) {
+                val categories = listOf(MarketCategory.BONOS, MarketCategory.LETRAS, MarketCategory.ONS)
+                val allFiQuotes = coroutineScope {
+                    categories.map { cat ->
+                        async {
+                            cat to runCatching { marketApiClient.fetchQuotes(cat) }
+                                .getOrDefault(_uiState.value.quotesByCategory[cat].orEmpty())
+                        }
+                    }.awaitAll()
+                }
+                val updatedMap = _uiState.value.quotesByCategory.toMutableMap()
+                allFiQuotes.forEach { (cat, list) ->
+                    if (list.isNotEmpty()) updatedMap[cat] = list
+                }
+                _uiState.update { it.copy(quotesByCategory = updatedMap) }
+
+                val flatQuotes = allFiQuotes.flatMap { it.second }.filter { it.price > 0.0 }
+                val seenTickers = mutableSetOf<String>()
+                flatQuotes.mapNotNull { q ->
+                    val spec = FixedIncomeCatalog.lookup(q.ticker) ?: return@mapNotNull null
+                    if (!seenTickers.add(q.ticker)) return@mapNotNull null
+                    val eval = FixedIncomeEvaluator.evaluate(
+                        ticker = q.ticker,
+                        assetType = q.assetType,
+                        currency = q.currency,
+                        tirPct = 0.0,
+                        paridadPct = 0.0,
+                        fechaVencimientoIso = spec.fechaVencimientoIso,
+                        tipoAjusteExplicit = spec.tipoAjuste,
+                        esquemaPago = spec.esquemaPago,
+                        legislacion = spec.legislacion,
+                        cuponAnual = spec.cuponAnual,
+                        inflationMonthlyPct = macro.inflationMonthlyPct,
+                        horizon = _uiState.value.activePortfolio?.objetivo ?: "MEDIANO_PLAZO",
+                        precioCompra100Vn = q.price,
+                        macroSourceLabel = macro.inflationSourceLabel
+                    )
+                    val score = when (eval.signal) {
+                        FixedIncomeSignal.OPORTUNIDAD -> 100.0 + (eval.margenRealInflacionPct ?: 5.0)
+                        FixedIncomeSignal.NEUTRO -> 50.0 + (eval.margenRealInflacionPct ?: 0.0)
+                        FixedIncomeSignal.ALERTA -> 0.0
+                    }
+                    FixedIncomeOpportunity(
+                        ticker = q.ticker,
+                        assetType = q.assetType,
+                        currency = q.currency,
+                        price100Vn = eval.precioCompra100Vn.takeIf { it > 0.0 } ?: q.price,
+                        tipoAjusteLabel = eval.tipoAjusteLabel,
+                        tirLabel = eval.tirLabel,
+                        vencimientoLabel = eval.vencimientoLabel,
+                        veredictoCorto = eval.veredictoCorto,
+                        cobro100k = eval.cobroEstimado100k,
+                        isOpportunity = eval.signal == FixedIncomeSignal.OPORTUNIDAD,
+                        sortScore = score
+                    )
+                }.sortedByDescending { it.sortScore }.take(10)
+            }
+
+            // 2. Radar de CEDEARs por sobreventa / cercanía a soporte (30 días)
             val candidates = _uiState.value.quotesByCategory[MarketCategory.CEDEARS]
                 .orEmpty()
                 .filter { it.volume > 0.0 && it.price > 0.0 }
@@ -427,7 +507,15 @@ class MainViewModel(
                     }
                 }.sortedBy { it.rsi14 }
             }
-            _uiState.update { it.copy(radarOpportunities = opps, isLoadingRadar = false) }
+
+            _uiState.update {
+                it.copy(
+                    macroSnapshot = macro,
+                    fixedIncomeOpportunities = fiResults,
+                    radarOpportunities = opps,
+                    isLoadingRadar = false
+                )
+            }
         }
     }
 
@@ -565,7 +653,80 @@ class MainViewModel(
     }
 
     fun clearTradePrefill() {
-        _uiState.update { it.copy(tradePrefill = null) }
+        _uiState.update { it.copy(tradePrefill = null, tradeQuoteLookup = null, isLookingUpTradeQuote = false) }
+    }
+
+    fun lookupQuoteForTrade(ticker: String, currency: String, assetType: String) {
+        val clean = ticker.trim().uppercase()
+        val targetCur = currency.trim().uppercase().ifBlank { "ARS" }
+        if (clean.length < 2) {
+            _uiState.update { it.copy(tradeQuoteLookup = null, isLookingUpTradeQuote = false) }
+            return
+        }
+        tradeLookupJob?.cancel()
+        tradeLookupJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLookingUpTradeQuote = true) }
+
+            fun findInQuotes(quotes: List<MarketQuote>): MarketQuote? {
+                val exact = quotes.firstOrNull {
+                    it.ticker.equals(clean, true) && it.currency.equals(targetCur, true) && it.price > 0.0
+                }
+                if (exact != null) return exact
+                if (targetCur == "USD") {
+                    val dTicker = if (clean.endsWith("D")) clean else "${clean}D"
+                    val dMatch = quotes.firstOrNull { it.ticker.equals(dTicker, true) && it.price > 0.0 }
+                    if (dMatch != null) return dMatch
+                } else if (targetCur == "ARS" && clean.endsWith("D") && clean.length > 3) {
+                    val baseTicker = clean.dropLast(1)
+                    val baseMatch = quotes.firstOrNull {
+                        it.ticker.equals(baseTicker, true) && it.currency.equals("ARS", true) && it.price > 0.0
+                    }
+                    if (baseMatch != null) return baseMatch
+                }
+                val anyCur = quotes.firstOrNull { it.ticker.equals(clean, true) && it.price > 0.0 }
+                if (anyCur != null) {
+                    val mep = _uiState.value.mepQuote.precio
+                    if (mep > 0.0 && anyCur.currency != targetCur) {
+                        val factor = if (anyCur.currency == "ARS" && targetCur == "USD") 1.0 / mep else mep
+                        return anyCur.copy(
+                            price = anyCur.price * factor,
+                            bid = if (anyCur.bid > 0.0) anyCur.bid * factor else 0.0,
+                            ask = if (anyCur.ask > 0.0) anyCur.ask * factor else 0.0,
+                            currency = targetCur
+                        )
+                    }
+                    return anyCur
+                }
+                return null
+            }
+
+            var found = findInQuotes(_uiState.value.allKnownQuotes)
+            if (found == null) {
+                val categoryOrder = when (assetType.uppercase()) {
+                    "ACCION" -> listOf(MarketCategory.ACCIONES, MarketCategory.CEDEARS)
+                    "BONO" -> listOf(MarketCategory.BONOS, MarketCategory.LETRAS, MarketCategory.ONS)
+                    "LETRA" -> listOf(MarketCategory.LETRAS, MarketCategory.BONOS)
+                    "ON" -> listOf(MarketCategory.ONS, MarketCategory.BONOS)
+                    else -> listOf(MarketCategory.CEDEARS, MarketCategory.ACCIONES, MarketCategory.BONOS, MarketCategory.ONS, MarketCategory.LETRAS)
+                }
+                for (cat in categoryOrder) {
+                    if (_uiState.value.quotesByCategory[cat].isNullOrEmpty()) {
+                        val fetched = runCatching { marketApiClient.fetchQuotes(cat) }.getOrDefault(emptyList())
+                        if (fetched.isNotEmpty()) {
+                            _uiState.update { st ->
+                                val updated = st.quotesByCategory.toMutableMap()
+                                updated[cat] = fetched
+                                st.copy(quotesByCategory = updated)
+                            }
+                            found = findInQuotes(fetched)
+                            if (found != null) break
+                        }
+                    }
+                }
+            }
+
+            _uiState.update { it.copy(tradeQuoteLookup = found, isLookingUpTradeQuote = false) }
+        }
     }
 
     fun executeTrade(
@@ -584,7 +745,7 @@ class MainViewModel(
         legislacion: String = "",
         cuponAnual: Double = 0.0
     ) {
-        val pid = _uiState.value.selectedPortfolioId
+        val pid = _uiState.value.activePortfolio?.id ?: _uiState.value.selectedPortfolioId
         val fee = _uiState.value.settings.brokerFeePct
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
@@ -695,7 +856,7 @@ class MainViewModel(
                     position = pos,
                     horizonCode = st.activePortfolio?.objetivo ?: "LARGO_PLAZO",
                     portfolioWeightPct = weight,
-                    inflationMonthlyPct = st.settings.cerMonthlyPct,
+                    inflationMonthlyPct = st.macroSnapshot.inflationMonthlyPct,
                     onProgress = {}
                 )
             }.onSuccess { res ->
@@ -757,7 +918,7 @@ class MainViewModel(
                 )
                 pDao.insertReview(
                     PortfolioReviewEntity(
-                        portfolioId = st.selectedPortfolioId,
+                        portfolioId = st.activePortfolio?.id ?: st.selectedPortfolioId,
                         fecha = Instant.now().toString(),
                         puntajeSalud = st.auditReport?.score ?: 0,
                         resumenTexto = "Ajuste aplicado: venta de ${pos.ticker} ($pct%)",
@@ -813,8 +974,9 @@ class MainViewModel(
                     analysisTicker = clean,
                     analysisRange = range,
                     isAnalyzing = true,
+                    analysisResult = null,
                     analysisError = null,
-                    analysisProgress = AnalysisStageProgress(1, 0.2f, "1. Buscando precios y noticias...")
+                    analysisProgress = AnalysisStageProgress(1, 0.2f, "1. Buscando precios, inflación prevista y noticias...")
                 )
             }
             val st = _uiState.value
@@ -835,7 +997,7 @@ class MainViewModel(
                     position = pos,
                     horizonCode = st.activePortfolio?.objetivo ?: "LARGO_PLAZO",
                     portfolioWeightPct = weight,
-                    inflationMonthlyPct = st.settings.cerMonthlyPct,
+                    inflationMonthlyPct = st.macroSnapshot.inflationMonthlyPct,
                     onProgress = { progress ->
                         _uiState.update { it.copy(analysisProgress = progress) }
                     }
@@ -845,6 +1007,7 @@ class MainViewModel(
                     it.copy(
                         isAnalyzing = false,
                         analysisResult = result,
+                        macroSnapshot = result.macroSnapshot ?: it.macroSnapshot,
                         analysisProgress = null
                     )
                 }
@@ -1088,6 +1251,7 @@ class MainViewModelFactory(
     private val cloudAiClient: CloudAiClient,
     private val analysisOrchestrator: AnalysisOrchestrator,
     private val legendsKnowledgeBase: LegendsKnowledgeBase,
+    private val macroContextEngine: MacroContextEngine,
     private val pcSyncClient: PcSyncClient,
     private val connectionTester: ConnectionTester,
     private val backupManager: BackupManager
@@ -1105,6 +1269,7 @@ class MainViewModelFactory(
             cloudAiClient = cloudAiClient,
             analysisOrchestrator = analysisOrchestrator,
             legendsKnowledgeBase = legendsKnowledgeBase,
+            macroContextEngine = macroContextEngine,
             pcSyncClient = pcSyncClient,
             connectionTester = connectionTester,
             backupManager = backupManager

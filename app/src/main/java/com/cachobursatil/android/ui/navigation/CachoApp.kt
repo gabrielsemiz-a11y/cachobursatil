@@ -150,6 +150,7 @@ fun CachoApp(viewModel: MainViewModel) {
                     onAdjustBalance = viewModel::adjustBalance,
                     onExecuteTrade = viewModel::executeTrade,
                     onClearTradePrefill = viewModel::clearTradePrefill,
+                    onLookupTradeQuote = viewModel::lookupQuoteForTrade,
                     onCreateCaucion = viewModel::createCaucion,
                     onLiquidateCaucion = viewModel::liquidateCaucion,
                     onQuickDecision = viewModel::runQuickDecisionInPortfolio,

@@ -6,6 +6,7 @@ import com.cachobursatil.android.data.remote.AiVerdict
 import com.cachobursatil.android.data.remote.ChartRange
 import com.cachobursatil.android.data.remote.CloudAiClient
 import com.cachobursatil.android.data.remote.MarketApiClient
+import com.cachobursatil.android.data.remote.MarketCategory
 import com.cachobursatil.android.data.remote.MarketQuote
 import com.cachobursatil.android.data.remote.NewsApiClient
 import com.cachobursatil.android.data.remote.OhlcSeries
@@ -26,6 +27,7 @@ data class FullAnalysisResult(
     val series: OhlcSeries?,
     val technical: TechnicalSnapshot,
     val fixedIncome: FixedIncomeAssessment?,
+    val macroSnapshot: MacroSnapshot? = null,
     val committee: CommitteeConsensus,
     val verdict: AiVerdict,
     val relevantNews: List<NewsItemEntity>
@@ -37,7 +39,8 @@ class AnalysisOrchestrator(
     private val newsApiClient: NewsApiClient,
     private val cloudAiClient: CloudAiClient,
     private val committeeEngine: CommitteeEngine,
-    private val legendsKnowledgeBase: LegendsKnowledgeBase
+    private val legendsKnowledgeBase: LegendsKnowledgeBase,
+    private val macroContextEngine: MacroContextEngine
 ) {
     suspend fun runFullAnalysis(
         ticker: String,
@@ -50,11 +53,47 @@ class AnalysisOrchestrator(
         onProgress: (AnalysisStageProgress) -> Unit
     ): FullAnalysisResult = coroutineScope {
         val cleanTicker = ticker.trim().uppercase()
-        val assetType = position?.tipo ?: knownQuote?.assetType ?: "CEDEAR"
-        val currency = position?.moneda ?: knownQuote?.currency ?: "USD"
-        val isFixedIncome = assetType.uppercase() in setOf("BONO", "LETRA", "ON")
+        val catalogSpec = FixedIncomeCatalog.lookup(cleanTicker)
 
-        onProgress(AnalysisStageProgress(1, 0.25f, "1. Buscando precios y noticias..."))
+        onProgress(AnalysisStageProgress(1, 0.25f, "1. Buscando precios, inflación prevista y noticias..."))
+
+        val macroDef = async {
+            runCatching { macroContextEngine.refreshIfNeeded(inflationMonthlyPct) }
+                .getOrElse { macroContextEngine.getCachedOrDefault(inflationMonthlyPct) }
+        }
+
+        // Si no tenemos la cotización precargada y el ticker es de renta fija conocida (o si hace falta buscarlo), la buscamos en vivo
+        val liveQuoteDef = async {
+            if (knownQuote != null && knownQuote.price > 0.0) {
+                knownQuote
+            } else {
+                val cats = when (catalogSpec?.assetType) {
+                    "LETRA" -> listOf(MarketCategory.LETRAS, MarketCategory.BONOS)
+                    "ON" -> listOf(MarketCategory.ONS, MarketCategory.BONOS)
+                    "BONO" -> listOf(MarketCategory.BONOS, MarketCategory.LETRAS)
+                    else -> listOf(MarketCategory.CEDEARS, MarketCategory.ACCIONES, MarketCategory.BONOS, MarketCategory.LETRAS, MarketCategory.ONS)
+                }
+                var found: MarketQuote? = null
+                for (cat in cats) {
+                    val list = runCatching { marketApiClient.fetchQuotes(cat) }.getOrDefault(emptyList())
+                    found = list.firstOrNull { it.ticker.equals(cleanTicker, true) && it.price > 0.0 }
+                    if (found != null) break
+                }
+                found
+            }
+        }
+
+        val resolvedQuote = liveQuoteDef.await() ?: knownQuote
+        val assetType = position?.tipo
+            ?: resolvedQuote?.assetType
+            ?: catalogSpec?.assetType
+            ?: "CEDEAR"
+        val currency = position?.moneda
+            ?: resolvedQuote?.currency
+            ?: catalogSpec?.currency
+            ?: "USD"
+        val isFixedIncome = assetType.uppercase() in setOf("BONO", "LETRA", "ON") || catalogSpec != null
+
         val seriesDef = async {
             if (isFixedIncome) null else yahooFinanceClient.fetchHistory(cleanTicker, range)
         }
@@ -62,16 +101,18 @@ class AnalysisOrchestrator(
             runCatching { newsApiClient.fetchRecentNews(cleanTicker) }.getOrElse { emptyList() }
         }
 
+        val macro = macroDef.await()
         val series = seriesDef.await()
         val allNews = newsDef.await()
         val topNews = newsApiClient.selectTopRelevantForRag(cleanTicker, allNews, limit = 3)
 
         onProgress(AnalysisStageProgress(2, 0.55f, "2. Calculando indicadores y comité..."))
+        val livePrice = resolvedQuote?.price?.takeIf { it > 0.0 } ?: position?.ultimoPrecio ?: 0.0
         val technical = when {
             series != null -> TechnicalEngine.analyze(series)
             else -> TechnicalEngine.createSyntheticSnapshot(
                 ticker = cleanTicker,
-                price = knownQuote?.price ?: position?.ultimoPrecio ?: 0.0,
+                price = livePrice,
                 currency = currency
             )
         }
@@ -88,8 +129,10 @@ class AnalysisOrchestrator(
                 esquemaPago = position?.esquemaPago.orEmpty(),
                 legislacion = position?.legislacion.orEmpty(),
                 cuponAnual = position?.cuponAnual ?: 0.0,
-                inflationMonthlyPct = inflationMonthlyPct,
-                horizon = horizonCode
+                inflationMonthlyPct = macro.inflationMonthlyPct,
+                horizon = horizonCode,
+                precioCompra100Vn = livePrice,
+                macroSourceLabel = macro.inflationSourceLabel
             )
         } else null
 
@@ -103,7 +146,12 @@ class AnalysisOrchestrator(
 
         onProgress(AnalysisStageProgress(3, 0.80f, "3. Sintetizando veredicto del asistente..."))
         val horizonLabel = PortfolioHorizonPolicy.forCode(horizonCode).label
-        val fiSummary = fixedIncome?.let { "${it.tipoAjusteLabel} · ${it.veredictoCorto} · ${it.tirLabel} · ${it.vencimientoLabel}" }.orEmpty()
+        val fiSummary = fixedIncome?.let {
+            buildString {
+                append("${it.tipoAjusteLabel} · ${it.veredictoCorto} · ${it.tirLabel} · Venc.: ${it.vencimientoLabel}")
+                if (it.simulacionResumen.isNotBlank()) append(" · ${it.simulacionResumen}")
+            }
+        }.orEmpty()
 
         val verdict = cloudAiClient.analyzeAsset(
             ticker = cleanTicker,
@@ -112,7 +160,8 @@ class AnalysisOrchestrator(
             portfolioWeightPct = portfolioWeightPct,
             fivePremises = legendsKnowledgeBase.globalFivePremises(),
             topNewsHeadlines = topNews.map { "${it.titulo} (${it.sesgo})" },
-            fixedIncomeSummary = fiSummary
+            fixedIncomeSummary = fiSummary,
+            macroContextSummary = macro.formatForAiPrompt()
         )
 
         onProgress(AnalysisStageProgress(4, 1.0f, "4. Listo"))
@@ -123,6 +172,7 @@ class AnalysisOrchestrator(
             series = series,
             technical = technical,
             fixedIncome = fixedIncome,
+            macroSnapshot = macro,
             committee = committee,
             verdict = verdict,
             relevantNews = allNews

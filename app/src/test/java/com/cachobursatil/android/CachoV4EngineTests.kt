@@ -10,6 +10,7 @@ import com.cachobursatil.android.data.remote.PcSyncClient
 import com.cachobursatil.android.domain.engine.ArNumberParser
 import com.cachobursatil.android.domain.engine.CaucionCalculator
 import com.cachobursatil.android.domain.engine.CaucionOpportunityLevel
+import com.cachobursatil.android.domain.engine.FixedIncomeCatalog
 import com.cachobursatil.android.domain.engine.FixedIncomeEvaluator
 import com.cachobursatil.android.domain.engine.FixedIncomeSignal
 import com.cachobursatil.android.domain.engine.PortfolioValuationEngine
@@ -178,5 +179,38 @@ class CachoV4EngineTests {
         assertTrue(sync.isPrivateLanUrl("http://10.0.0.15:8080"))
         assertFalse(sync.isPrivateLanUrl("https://evil.example.com/api"))
         assertFalse(sync.isPrivateLanUrl("http://8.8.8.8:8000"))
+    }
+
+    @Test
+    fun fixedIncomeCatalogAnd100VnPayoffFormulaAreAccurate() {
+        val tzxy7 = FixedIncomeCatalog.lookup("TZXY7")
+        assertNotNull(tzxy7)
+        assertEquals("2027-05-31", tzxy7!!.fechaVencimientoIso)
+
+        val lecap = FixedIncomeCatalog.lookup("S16A7")
+        assertNotNull(lecap)
+        assertEquals("LETRA", lecap!!.assetType)
+        assertEquals("2027-04-16", lecap.fechaVencimientoIso)
+
+        // Si S16A7 paga 110,20 c/100 VN al vencimiento y hoy cotiza a 100,00 c/100 VN,
+        // invertir $100.000 debe devolver aprox. $110.200
+        val eval = FixedIncomeEvaluator.evaluate(
+            ticker = "S16A7",
+            assetType = "LETRA",
+            currency = "ARS",
+            tirPct = 0.0,
+            paridadPct = 0.0,
+            fechaVencimientoIso = "",
+            tipoAjusteExplicit = "",
+            esquemaPago = "",
+            legislacion = "",
+            cuponAnual = 0.0,
+            inflationMonthlyPct = 1.75,
+            horizon = "CORTO_PLAZO",
+            today = LocalDate.of(2026, 12, 15),
+            precioCompra100Vn = 100.0
+        )
+        assertEquals(110_200.0, eval.cobroEstimado100k, 50.0)
+        assertTrue(eval.tirLabel.contains("mensual"))
     }
 }

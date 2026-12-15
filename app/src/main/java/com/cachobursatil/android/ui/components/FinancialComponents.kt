@@ -246,6 +246,37 @@ fun FixedIncomeAssessmentCard(
             style = MaterialTheme.typography.bodyMedium,
             color = TextPrimary
         )
+        if (assessment.simulacionResumen.isNotBlank()) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+                color = CardElevated,
+                border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.35f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Simulación cada 100 VN reales",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = CyanAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (assessment.precioCompra100Vn > 0.0 && assessment.valorFinal100Vn > 0.0) {
+                        Text(
+                            text = "Compra c/100 VN: ${Formatters.money(assessment.precioCompra100Vn, if (assessment.tipoAjusteLabel.contains("USD")) "USD" else "ARS")} → Cobro final c/100 VN: ${Formatters.money(assessment.valorFinal100Vn, if (assessment.tipoAjusteLabel.contains("USD")) "USD" else "ARS")}",
+                            style = TabularNumberStyle.copy(color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                        )
+                    }
+                    Text(
+                        text = assessment.simulacionResumen,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TextPrimary
+                    )
+                }
+            }
+        }
     }
 }
 

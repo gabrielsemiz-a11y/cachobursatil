@@ -27,7 +27,7 @@ data class AiVerdict(
     val puntosClave: List<String>,
     val riesgo: String,
     val entradaSugerida: String,
-    val modoAnalisis: String, // "Asistente en el teléfono", "Asistente en la nube", "Cálculo técnico sin conexión"
+    val modoAnalisis: String, // "Asistente en el teléfono", "Asistente en la nube", "Evaluación cuantitativa"
     val diagnosticoError: String = ""
 )
 
@@ -299,15 +299,21 @@ class CloudAiClient(
         portfolioWeightPct: Double,
         fivePremises: List<String>,
         topNewsHeadlines: List<String>,
-        fixedIncomeSummary: String = ""
+        fixedIncomeSummary: String = "",
+        macroContextSummary: String = ""
     ): AiVerdict = withContext(Dispatchers.IO) {
         val systemPrompt = "Sos un asesor bursátil argentino claro y objetivo. Respondé SOLO en JSON válido con claves: accion (COMPRAR|MANTENER|VENDER), confianza (entero 40..95), resumen (2 frases en castellano argentino), puntos_clave (lista de 3 frases cortas), riesgo (1 frase), entrada_sugerida (1 frase). Nunca menciones términos de sistemas."
 
         val userPrompt = buildString {
             appendLine("Instrumento: $ticker | Horizonte de cartera: $horizonLabel | Peso en cartera: ${"%.1f".format(portfolioWeightPct)}%")
-            appendLine("Indicadores: Precio=${"%.2f".format(technical.lastClose)} ${technical.currency}, RSI14=${"%.1f".format(technical.rsi14)}, Tendencia=${technical.trendLabel}, Soporte=${"%.2f".format(technical.soporte20d)}, Resistencia=${"%.2f".format(technical.resistencia20d)}, Señal=${technical.tradingViewSummary}")
             if (fixedIncomeSummary.isNotBlank()) {
+                appendLine("Precio mercado: ${"%.2f".format(technical.lastClose)} ${technical.currency}")
                 appendLine("Renta fija: $fixedIncomeSummary")
+            } else {
+                appendLine("Indicadores: Precio=${"%.2f".format(technical.lastClose)} ${technical.currency}, RSI14=${"%.1f".format(technical.rsi14)}, Tendencia=${technical.trendLabel}, Soporte=${"%.2f".format(technical.soporte20d)}, Resistencia=${"%.2f".format(technical.resistencia20d)}, Señal=${technical.tradingViewSummary}")
+            }
+            if (macroContextSummary.isNotBlank()) {
+                appendLine(macroContextSummary)
             }
             appendLine("5 premisas guía:")
             fivePremises.take(5).forEachIndexed { idx, p -> appendLine("${idx + 1}. $p") }
@@ -321,7 +327,7 @@ class CloudAiClient(
         if (!rawReply.isNullOrBlank()) {
             parseVerdictJson(rawReply, technical, modeLabel)?.let { return@withContext it }
         }
-        buildDeterministicFallback(ticker, technical, fixedIncomeSummary, modeLabel)
+        buildDeterministicFallback(ticker, technical, fixedIncomeSummary)
     }
 
     private suspend fun callOpenAiCompatible(
@@ -450,7 +456,7 @@ class CloudAiClient(
         ticker: String,
         technical: TechnicalSnapshot,
         fixedIncomeSummary: String,
-        modeLabel: String = "Cálculo técnico sin conexión"
+        modeLabel: String = "Evaluación cuantitativa"
     ): AiVerdict {
         val accion = when {
             fixedIncomeSummary.contains("Paridad > 104%", ignoreCase = true) -> "VENDER"
@@ -466,17 +472,30 @@ class CloudAiClient(
         } else {
             "$ticker muestra tendencia ${technical.trendLabel.lowercase()} con RSI en ${"%.1f".format(technical.rsi14)} y señal técnica ${technical.tradingViewSummary.lowercase()}."
         }
+        val isFi = fixedIncomeSummary.isNotBlank()
+        val puntos = if (isFi) {
+            fixedIncomeSummary.split(" · ").filter { it.isNotBlank() }.take(3).ifEmpty {
+                listOf("Evaluación calculada sobre 100 nominales reales y vencimiento.")
+            }
+        } else {
+            listOf(
+                "Tendencia actual: ${technical.trendLabel} (RSI ${"%.1f".format(technical.rsi14)}).",
+                "Piso técnico reciente en ${"%.2f".format(technical.soporte20d)} y techo en ${"%.2f".format(technical.resistencia20d)}.",
+                "Evaluación lista para cruzar con el horizonte de tu cartera."
+            )
+        }
+        val entrada = if (isFi) {
+            "Comparar la paridad y la tasa efectiva frente a la inflación proyectada antes de entrar."
+        } else {
+            "Referencia cercana al piso de ${"%.2f".format(technical.soporte20d)} ${technical.currency}."
+        }
         return AiVerdict(
             accion = accion,
             confianza = confianza,
             resumen = resumen,
-            puntosClave = listOf(
-                "Tendencia actual: ${technical.trendLabel} (RSI ${"%.1f".format(technical.rsi14)}).",
-                "Piso técnico reciente en ${"%.2f".format(technical.soporte20d)} y techo en ${"%.2f".format(technical.resistencia20d)}.",
-                if (fixedIncomeSummary.isNotBlank()) fixedIncomeSummary else "Evaluación lista para cruzar con el horizonte de tu cartera."
-            ),
+            puntosClave = puntos,
             riesgo = "Evitar superar el 15% de concentración en un solo instrumento.",
-            entradaSugerida = "Referencia cercana al piso de ${"%.2f".format(technical.soporte20d)} ${technical.currency}.",
+            entradaSugerida = entrada,
             modoAnalisis = modeLabel
         )
     }

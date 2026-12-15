@@ -3,6 +3,7 @@ package com.cachobursatil.android.ui.screens
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -57,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
@@ -64,6 +66,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.cachobursatil.android.data.local.CustomAssetEntity
 import com.cachobursatil.android.data.local.PriceAlertEntity
 import com.cachobursatil.android.data.remote.CaucionCurve
+import com.cachobursatil.android.data.remote.FixedIncomeOpportunity
 import com.cachobursatil.android.data.remote.MarketCategory
 import com.cachobursatil.android.data.remote.MarketQuote
 import com.cachobursatil.android.data.remote.MepQuote
@@ -182,6 +185,7 @@ fun MercadoScreen(
                     onValueChange = onSearchChange,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
                     placeholder = {
                         Text(
                             text = "Buscar especie (ej. AAPL, YPFD, AL30)",
@@ -307,9 +311,12 @@ fun MercadoScreen(
                 expanded = radarExpanded,
                 onToggleExpanded = { radarExpanded = !radarExpanded },
                 opportunities = state.radarOpportunities,
+                fixedIncomeOpportunities = state.fixedIncomeOpportunities,
+                macroCaption = state.macroSnapshot.formatForUi(),
                 isLoading = state.isLoadingRadar,
                 onRefreshRadar = onRefreshRadar,
-                onOpenAnalysis = onOpenAnalysis
+                onOpenAnalysis = onOpenAnalysis,
+                onQuickBuy = onQuickBuy
             )
         }
 
@@ -683,9 +690,12 @@ private fun RadarOpportunitiesSection(
     expanded: Boolean,
     onToggleExpanded: () -> Unit,
     opportunities: List<RadarOpportunity>,
+    fixedIncomeOpportunities: List<FixedIncomeOpportunity>,
+    macroCaption: String,
     isLoading: Boolean,
     onRefreshRadar: () -> Unit,
-    onOpenAnalysis: (String) -> Unit
+    onOpenAnalysis: (String) -> Unit,
+    onQuickBuy: (TradePrefill) -> Unit
 ) {
     val arLocale = remember { Locale("es", "AR") }
 
@@ -716,10 +726,10 @@ private fun RadarOpportunitiesSection(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (opportunities.isEmpty()) {
-                            "Detección por sobreventa y soporte"
+                        text = if (opportunities.isEmpty() && fixedIncomeOpportunities.isEmpty()) {
+                            "Bonos/tasas en vivo + CEDEARs en zona"
                         } else {
-                            "${opportunities.size} especies evaluadas (30 días)"
+                            "${fixedIncomeOpportunities.size} renta fija · ${opportunities.size} acciones/CEDEARs"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = TextSecondary
@@ -750,14 +760,119 @@ private fun RadarOpportunitiesSection(
                     color = AmberAlert,
                     trackColor = CardElevated
                 )
-            } else if (opportunities.isEmpty()) {
+            } else if (opportunities.isEmpty() && fixedIncomeOpportunities.isEmpty()) {
                 Text(
-                    text = "Tocá \"Buscar oportunidades\" para revisar las especies con mayor volumen en los últimos 30 días.",
+                    text = "Tocá \"Buscar oportunidades\" para detectar bonos/letras con tasa real positiva y CEDEARs cerca de soporte.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextSecondary
                 )
             } else {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (fixedIncomeOpportunities.isNotEmpty()) {
+                        Text(
+                            text = "Renta Fija y Tasas (Bonos, Letras y ONs)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = EmeraldGain,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = macroCaption,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        fixedIncomeOpportunities.forEach { fi ->
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                color = CardElevated,
+                                border = BorderStroke(
+                                    1.dp,
+                                    if (fi.isOpportunity) EmeraldGain.copy(alpha = 0.6f) else BorderSubtle
+                                )
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "${fi.ticker} · ${fi.assetType} (${fi.currency})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        StatusPill(
+                                            text = fi.veredictoCorto,
+                                            color = if (fi.isOpportunity) EmeraldGain else AmberAlert
+                                        )
+                                    }
+                                    Text(
+                                        text = "${fi.tipoAjusteLabel} · TIR: ${fi.tirLabel}",
+                                        style = TabularNumberStyle.copy(color = CyanAccent, fontWeight = FontWeight.SemiBold)
+                                    )
+                                    Text(
+                                        text = "Precio c/100 VN: ${Formatters.money(fi.price100Vn, fi.currency)} · Venc.: ${fi.vencimientoLabel}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary
+                                    )
+                                    if (fi.cobro100k > 0.0 && fi.currency == "ARS") {
+                                        Text(
+                                            text = "Con $ 100.000 cobrás aprox. ${Formatters.ars(fi.cobro100k)}",
+                                            style = TabularNumberStyle.copy(color = EmeraldGain, fontWeight = FontWeight.SemiBold)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = { onOpenAnalysis(fi.ticker) },
+                                            modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, CyanAccent.copy(alpha = 0.6f))
+                                        ) {
+                                            Text("Analizar", color = CyanAccent, fontWeight = FontWeight.SemiBold)
+                                        }
+                                        Button(
+                                            onClick = {
+                                                onQuickBuy(
+                                                    TradePrefill(
+                                                        ticker = fi.ticker,
+                                                        assetType = fi.assetType,
+                                                        currency = fi.currency,
+                                                        side = "COMPRA",
+                                                        suggestedPrice = fi.price100Vn,
+                                                        escalaVn = 100
+                                                    )
+                                                )
+                                            },
+                                            modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                                            shape = RoundedCornerShape(10.dp),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = EmeraldGain,
+                                                contentColor = Color(0xFF041C14)
+                                            )
+                                        ) {
+                                            Text("Comprar", fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (opportunities.isNotEmpty()) {
+                        Text(
+                            text = "Acciones y CEDEARs (30 días)",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = AmberAlert,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                     opportunities.forEach { opp ->
                         val changeColor = if (opp.changePct >= 0.0) EmeraldGain else CrimsonLoss
                         val periodDisplay = opp.periodLabel.ifBlank { "30 días" }

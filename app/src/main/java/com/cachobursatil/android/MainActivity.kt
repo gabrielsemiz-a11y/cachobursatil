@@ -29,6 +29,7 @@ class MainActivity : ComponentActivity() {
                         cloudAiClient = app.cloudAiClient,
                         analysisOrchestrator = app.analysisOrchestrator,
                         legendsKnowledgeBase = app.legendsKnowledgeBase,
+                        macroContextEngine = app.macroContextEngine,
                         pcSyncClient = app.pcSyncClient,
                         connectionTester = app.connectionTester,
                         backupManager = app.backupManager

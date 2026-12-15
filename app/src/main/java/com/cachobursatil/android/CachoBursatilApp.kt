@@ -14,6 +14,7 @@ import com.cachobursatil.android.domain.engine.AnalysisOrchestrator
 import com.cachobursatil.android.domain.engine.BackupManager
 import com.cachobursatil.android.domain.engine.CommitteeEngine
 import com.cachobursatil.android.domain.engine.LegendsKnowledgeBase
+import com.cachobursatil.android.domain.engine.MacroContextEngine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +36,7 @@ class CachoBursatilApp : Application() {
     val database: CachoDatabase by lazy { CachoDatabase.getInstance(this) }
     val securePrefs: SecurePrefsStore by lazy { SecurePrefsStore(this) }
     val legendsKnowledgeBase: LegendsKnowledgeBase by lazy { LegendsKnowledgeBase(this) }
+    val macroContextEngine: MacroContextEngine by lazy { MacroContextEngine(this, sharedHttpClient) }
 
     val marketApiClient: MarketApiClient by lazy { MarketApiClient(sharedHttpClient) }
     val yahooFinanceClient: YahooFinanceClient by lazy { YahooFinanceClient(sharedHttpClient) }
@@ -49,7 +51,8 @@ class CachoBursatilApp : Application() {
             newsApiClient = newsApiClient,
             cloudAiClient = cloudAiClient,
             committeeEngine = committeeEngine,
-            legendsKnowledgeBase = legendsKnowledgeBase
+            legendsKnowledgeBase = legendsKnowledgeBase,
+            macroContextEngine = macroContextEngine
         )
     }
     val connectionTester: ConnectionTester by lazy { ConnectionTester(sharedHttpClient, securePrefs, localLlmManager) }
