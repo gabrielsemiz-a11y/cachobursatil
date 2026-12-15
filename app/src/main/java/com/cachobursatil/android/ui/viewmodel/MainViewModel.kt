@@ -690,7 +690,7 @@ class MainViewModel(
             runCatching {
                 analysisOrchestrator.runFullAnalysis(
                     ticker = clean,
-                    range = ChartRange.M3,
+                    range = ChartRange.M1,
                     knownQuote = quote,
                     position = pos,
                     horizonCode = st.activePortfolio?.objetivo ?: "LARGO_PLAZO",
@@ -759,8 +759,9 @@ class MainViewModel(
                     PortfolioReviewEntity(
                         portfolioId = st.selectedPortfolioId,
                         fecha = Instant.now().toString(),
-                        saludScore = st.auditReport?.score ?: 0,
-                        resumen = "Ajuste aplicado: venta de ${pos.ticker} ($pct%)",
+                        puntajeSalud = st.auditReport?.score ?: 0,
+                        resumenTexto = "Ajuste aplicado: venta de ${pos.ticker} ($pct%)",
+                        decisionesJson = "[]",
                         ejecutada = true
                     )
                 )
@@ -1055,7 +1056,7 @@ class MainViewModel(
         val name = st.activePortfolio?.nombre ?: "Cartera"
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                val csv = CsvExporter.buildPortfolioCsv(name, st.valuation)
+                val csv = CsvExporter.buildPortfolioCsv(name, st.valuation, st.cauciones)
                 appContext.contentResolver.openOutputStream(uri)?.use { out ->
                     out.write(csv.toByteArray(Charsets.UTF_8))
                 } ?: error("No se pudo escribir el archivo.")

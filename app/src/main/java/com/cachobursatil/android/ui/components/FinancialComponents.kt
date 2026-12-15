@@ -193,9 +193,8 @@ fun ArDecimalField(
 fun CaucionOpportunityBadge(level: CaucionOpportunityLevel, label: String) {
     val color = when (level) {
         CaucionOpportunityLevel.CONVIENE -> EmeraldGain
-        CaucionOpportunityLevel.NEUTRAL -> AmberAlert
+        CaucionOpportunityLevel.SOLO_LIQUIDEZ -> AmberAlert
         CaucionOpportunityLevel.NO_CONVIENE -> CrimsonLoss
-        CaucionOpportunityLevel.SIN_DATO -> TextSecondary
     }
     StatusPill(text = label, color = color)
 }
@@ -207,7 +206,7 @@ fun FixedIncomeAssessmentCard(
 ) {
     val color = when (assessment.signal) {
         FixedIncomeSignal.OPORTUNIDAD -> EmeraldGain
-        FixedIncomeSignal.NEUTRAL -> AmberAlert
+        FixedIncomeSignal.NEUTRO -> AmberAlert
         FixedIncomeSignal.ALERTA -> CrimsonLoss
     }
     CachoCard(modifier = modifier, borderColor = color.copy(alpha = 0.45f)) {
