@@ -19,14 +19,19 @@ class MainActivity : ComponentActivity() {
             CachoBursatilTheme {
                 val vm: MainViewModel = viewModel(
                     factory = MainViewModelFactory(
+                        appContext = app,
                         database = app.database,
                         securePrefs = app.securePrefs,
                         marketApiClient = app.marketApiClient,
                         yahooFinanceClient = app.yahooFinanceClient,
                         newsApiClient = app.newsApiClient,
+                        localLlmManager = app.localLlmManager,
                         cloudAiClient = app.cloudAiClient,
+                        analysisOrchestrator = app.analysisOrchestrator,
+                        legendsKnowledgeBase = app.legendsKnowledgeBase,
                         pcSyncClient = app.pcSyncClient,
-                        connectionTester = app.connectionTester
+                        connectionTester = app.connectionTester,
+                        backupManager = app.backupManager
                     )
                 )
                 CachoApp(viewModel = vm)

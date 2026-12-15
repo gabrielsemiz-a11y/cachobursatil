@@ -1,95 +1,126 @@
 package com.cachobursatil.android.data.remote
 
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
+import com.cachobursatil.android.data.security.AiProviderOption
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZonedDateTime
 
-enum class AssetCategory(val label: String) {
-    CEDEAR("CEDEARs"),
-    ACCION("Acciones"),
-    BONO("Bonos"),
-    LETRA("Letras"),
-    ON("ONs")
+enum class MarketCategory(val label: String, val endpoint: String, val assetType: String) {
+    CEDEARS("CEDEARs", "arg_cedears", "CEDEAR"),
+    ACCIONES("Acciones", "arg_stocks", "ACCION"),
+    BONOS("Bonos", "arg_bonds", "BONO"),
+    LETRAS("Letras", "arg_notes", "LETRA"),
+    ONS("ONs", "arg_corp", "ON")
+}
+
+enum class ChartRange(val label: String, val yahooRange: String, val yahooInterval: String) {
+    D1("1D", "1d", "5m"),
+    S1("1S", "5d", "30m"),
+    M1("1M", "1mo", "1d"),
+    M6("6M", "6mo", "1d"),
+    A1("1A", "1y", "1d")
 }
 
 data class MarketQuote(
     val ticker: String,
-    val category: AssetCategory,
     val price: Double,
-    val changePct: Double?,
+    val changePct: Double,
     val volume: Double,
-    val moneda: String = "ARS",
-    val paridadPct: Double? = null,
-    val source: String = "Data912"
+    val bid: Double,
+    val ask: Double,
+    val currency: String, // ARS, USD, CCL
+    val assetType: String,
+    val escalaVn: Int = 1 // 1 o 100 para renta fija
 )
 
-data class MepSnapshot(
-    val precio: Double,
-    val fuente: String,
-    val actualizadoHora: String
+data class MepQuote(
+    val compra: Double = 0.0,
+    val venta: Double = 0.0,
+    val precio: Double = 0.0,
+    val fechaActualizacion: String = ""
 )
 
-data class CaucionTermPoint(
-    val dias: Int,
-    val tna: Double
-)
-
-data class CaucionCurveSnapshot(
-    val tna1Dia: Double,
-    val curva: List<CaucionTermPoint>,
-    val fuente: String,
-    val actualizadoHora: String,
-    val fetchedAtEpochMs: Long = 0L
+data class CaucionCurve(
+    val tna1Dia: Double = 0.0,
+    val tna7Dias: Double = 0.0,
+    val tna30Dias: Double = 0.0,
+    val ratesByDay: Map<Int, Double> = emptyMap(),
+    val lastTradeEpochMillis: Long = 0L,
+    val lastTradeHourAr: String = "",
+    val sourceLabel: String = "BYMA",
+    val fetchedAtEpochMillis: Long = 0L
 ) {
-    fun isFreshWithinLastHour(nowEpochMs: Long = System.currentTimeMillis()): Boolean {
-        if (fetchedAtEpochMs <= 0L || tna1Dia <= 0.0) return false
-        return (nowEpochMs - fetchedAtEpochMs) <= 3_600_000L
+    fun isFreshWithinLastHour(nowEpochMillis: Long = System.currentTimeMillis()): Boolean {
+        if (lastTradeEpochMillis <= 0L) return false
+        val ageMs = nowEpochMillis - lastTradeEpochMillis
+        if (ageMs < -5 * 60_000L || ageMs > 60L * 60L * 1000L) return false
+        // Verificar día hábil en horario de mercado argentino (10:30 a 18:15 con margen de 60 min)
+        val nowAr = ZonedDateTime.ofInstant(Instant.ofEpochMilli(nowEpochMillis), ZoneId.of("America/Argentina/Buenos_Aires"))
+        if (nowAr.dayOfWeek.value >= 6) return false
+        return tna1Dia > 0.0 || tna7Dias > 0.0 || tna30Dias > 0.0 || ratesByDay.values.any { it > 0.0 }
     }
 
-    fun effectiveTna1Dia(nowEpochMs: Long = System.currentTimeMillis()): Double {
-        return if (isFreshWithinLastHour(nowEpochMs)) tna1Dia else 0.0
+    fun effectiveTnaForDays(days: Int, nowEpochMillis: Long = System.currentTimeMillis()): Double {
+        if (!isFreshWithinLastHour(nowEpochMillis)) return 0.0
+        ratesByDay[days]?.takeIf { it > 0.0 }?.let { return it }
+        return when {
+            days <= 3 && tna1Dia > 0.0 -> tna1Dia
+            days <= 10 && tna7Dias > 0.0 -> tna7Dias
+            tna30Dias > 0.0 -> tna30Dias
+            tna7Dias > 0.0 -> tna7Dias
+            tna1Dia > 0.0 -> tna1Dia
+            else -> ratesByDay.values.firstOrNull { it > 0.0 } ?: 0.0
+        }
     }
 
-    fun rateForDays(days: Int, nowEpochMs: Long = System.currentTimeMillis()): Double {
-        if (!isFreshWithinLastHour(nowEpochMs)) return 0.0
-        if (curva.isEmpty()) return tna1Dia
-        val exact = curva.firstOrNull { it.dias == days }
-        if (exact != null) return exact.tna
-        return curva.minByOrNull { kotlin.math.abs(it.dias - days) }?.tna ?: tna1Dia
+    fun effectiveTna1Dia(nowEpochMillis: Long = System.currentTimeMillis()): Double =
+        effectiveTnaForDays(1, nowEpochMillis)
+
+    fun statusCaption(nowEpochMillis: Long = System.currentTimeMillis()): String {
+        return if (isFreshWithinLastHour(nowEpochMillis)) {
+            val hora = lastTradeHourAr.ifBlank { "última hora" }
+            "En vivo BYMA ($hora)"
+        } else {
+            "Sin dato en vivo (última hora)"
+        }
     }
 }
 
-data class RankingOpportunityItem(
+data class OhlcSeries(
     val ticker: String,
-    val priceArs: Double,
-    val monthlyReturnPct: Double,
-    val rsi14: Double?,
-    val soporte20dArs: Double?,
-    val enZonaSoporte: Boolean,
-    val megatendencia: String
+    val currency: String,
+    val range: ChartRange = ChartRange.A1,
+    val timestamps: List<Long>,
+    val closes: List<Double>,
+    val lows: List<Double>,
+    val highs: List<Double>
 )
 
-@Serializable
-data class Data912RawItem(
-    val symbol: String? = null,
-    val c: Double? = null,
-    @SerialName("px_bid") val pxBid: Double? = null,
-    @SerialName("px_ask") val pxAsk: Double? = null,
-    @SerialName("pct_change") val pctChange: Double? = null,
-    val v: Double? = null
+data class RadarOpportunity(
+    val ticker: String,
+    val assetType: String,
+    val currency: String,
+    val price: Double,
+    val changePct: Double,
+    val periodLabel: String, // "30 días" o "Hoy"
+    val rsi14: Double,
+    val distanceToSupportPct: Double,
+    val isInZone: Boolean
 )
 
-@Serializable
-data class Data912CaucionItem(
-    val days: Int? = null,
-    val plazo: Int? = null,
-    val c: Double? = null,
-    val tna: Double? = null,
-    val currency: String? = null,
-    val moneda: String? = null
+data class ConnectionCheckResult(
+    val service: String,
+    val ok: Boolean,
+    val latencyMs: Long,
+    val detail: String,
+    val actionHint: String = "",
+    val actionType: String = "" // MODEL, KEY, DOWNLOAD, RETRY, NONE
 )
 
-@Serializable
-data class DolarApiBolsaResponse(
-    val compra: Double? = null,
-    val venta: Double? = null
+data class ProviderTestResult(
+    val provider: AiProviderOption,
+    val ok: Boolean,
+    val message: String,
+    val latencyMs: Long,
+    val freeModels: List<String> = emptyList()
 )

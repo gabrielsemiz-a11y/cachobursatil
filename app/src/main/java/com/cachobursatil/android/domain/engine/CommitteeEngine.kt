@@ -1,188 +1,160 @@
 package com.cachobursatil.android.domain.engine
 
+import android.content.Context
 import com.cachobursatil.android.data.remote.CloudAiClient
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.doubleOrNull
-import kotlinx.serialization.json.intOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
-enum class CommitteeFilter(val label: String) {
-    TODAS("Todas (13)"),
-    VALUE("Value"),
-    GROWTH("Growth"),
-    RIESGO("Riesgo")
-}
-
-data class LegendProfile(val nombre: String, val estilo: CommitteeFilter, val foco: String)
-
-data class CommitteeReport(
-    val ticker: String,
-    val filter: CommitteeFilter,
-    val votes: List<LegendVote>,
-    val consensus: CommitteeConsensus,
-    val maxPositionPct: Double,
-    val technical: TechnicalSnapshot
+@Serializable
+data class LegendProfile(
+    val id: String,
+    val nombre: String,
+    val estilo: String, // Valor, Núcleo, Riesgo, Renta Fija, Crecimiento
+    val premisas: List<String>
 )
 
-object CommitteeEngine {
-    val allLegends: List<LegendProfile> = listOf(
-        LegendProfile("Warren Buffett", CommitteeFilter.VALUE, "Ventaja competitiva y calidad duradera"),
-        LegendProfile("Charlie Munger", CommitteeFilter.VALUE, "Negocios excelentes a precio justo"),
-        LegendProfile("Benjamin Graham", CommitteeFilter.VALUE, "Margen de seguridad y valuación"),
-        LegendProfile("Michael Burry", CommitteeFilter.VALUE, "Valor profundo y visión contrarian"),
-        LegendProfile("Mohnish Pabrai", CommitteeFilter.VALUE, "Asimetría bajo riesgo / alto potencial"),
-        LegendProfile("Aswath Damodaran", CommitteeFilter.VALUE, "Valuación intrínseca y flujo de caja"),
-        LegendProfile("Peter Lynch", CommitteeFilter.GROWTH, "Crecimiento a precio razonable (GARP)"),
-        LegendProfile("Cathie Wood", CommitteeFilter.GROWTH, "Innovación disruptiva y largo plazo"),
-        LegendProfile("Philip Fisher", CommitteeFilter.GROWTH, "Crecimiento sostenido e investigación"),
-        LegendProfile("Rakesh Jhunjhunwala", CommitteeFilter.GROWTH, "Tendencias seculares y convicción"),
-        LegendProfile("Nassim Taleb", CommitteeFilter.RIESGO, "Riesgo de cola y antifragilidad"),
-        LegendProfile("Stanley Druckenmiller", CommitteeFilter.RIESGO, "Tendencia macro y liquidez"),
-        LegendProfile("Bill Ackman", CommitteeFilter.RIESGO, "Calidad concentrada y catalizadores")
-    )
+@Serializable
+data class LegendsPack(
+    val version: Int = 1,
+    val premisas_globales_5: List<String> = emptyList(),
+    val leyendas: List<LegendProfile> = emptyList()
+)
 
+class LegendsKnowledgeBase(private val context: Context) {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    fun legendsFor(filter: CommitteeFilter): List<LegendProfile> {
-        return if (filter == CommitteeFilter.TODAS) allLegends else allLegends.filter { it.estilo == filter }
+    val pack: LegendsPack by lazy {
+        runCatching {
+            val text = context.assets.open("leyendas_reglas.json").bufferedReader().use { it.readText() }
+            json.decodeFromString<LegendsPack>(text)
+        }.getOrElse { defaultPack() }
     }
 
-    suspend fun runCommittee(
+    fun globalFivePremises(): List<String> =
+        pack.premisas_globales_5.ifEmpty { defaultPack().premisas_globales_5 }
+
+    fun allLegends(): List<LegendProfile> =
+        pack.leyendas.ifEmpty { defaultPack().leyendas }
+
+    private fun defaultPack() = LegendsPack(
+        premisas_globales_5 = listOf(
+            "Calidad y margen de seguridad (Buffett/Graham): comprar valor sólido cerca de soporte.",
+            "Núcleo diversificado y bajo costo (Fink/Bogle): sostener índices amplios sin rotar de más.",
+            "Equilibrio por horizonte y moneda (Dalio/Marks): adaptar a Corto, Mediano o Largo plazo.",
+            "Disciplina en renta fija argentina (Dumrauf/IAMC): TIR real vs. inflación, paridad y vencimiento.",
+            "Crecimiento con control de riesgo (Lynch/Soros/Livermore): tendencia confirmada y tope por activo."
+        ),
+        leyendas = listOf(
+            LegendProfile("buffett", "Warren Buffett", "Valor", listOf("Calidad duradera a precio razonable.")),
+            LegendProfile("munger", "Charlie Munger", "Valor", listOf("Evitar errores graves y esperar entrada.")),
+            LegendProfile("graham", "Benjamin Graham", "Valor", listOf("Exigir margen de seguridad.")),
+            LegendProfile("fink", "Larry Fink", "Núcleo", listOf("Núcleo diversificado en ETFs líquidos.")),
+            LegendProfile("bogle", "John Bogle", "Núcleo", listOf("Bajos costos y disciplina.")),
+            LegendProfile("dalio", "Ray Dalio", "Riesgo", listOf("Diversificación por clase y moneda.")),
+            LegendProfile("marks", "Howard Marks", "Riesgo", listOf("Controlar riesgo y comprar bajo par.")),
+            LegendProfile("dumrauf", "Guillermo Dumrauf (IAMC)", "Renta Fija", listOf("Evaluar TIR real, paridad y vencimiento.")),
+            LegendProfile("lynch", "Peter Lynch", "Crecimiento", listOf("Crecimiento visible a precio justo.")),
+            LegendProfile("fisher", "Philip Fisher", "Crecimiento", listOf("Innovación sostenible de largo plazo.")),
+            LegendProfile("templeton", "John Templeton", "Valor", listOf("Comprar calidad en pesimismo.")),
+            LegendProfile("soros", "George Soros", "Riesgo", listOf("Seguir flujos macro y cortar pérdidas rápido.")),
+            LegendProfile("livermore", "Jesse Livermore", "Crecimiento", listOf("Operar a favor de la tendencia principal."))
+        )
+    )
+}
+
+enum class CommitteeFilter(val label: String) {
+    TODAS("Todas"),
+    VALOR("Valor"),
+    CRECIMIENTO("Crecimiento"),
+    RIESGO("Riesgo"),
+    RENTA_FIJA("Renta Fija")
+}
+
+data class LegendVote(
+    val id: String,
+    val nombre: String,
+    val estilo: String,
+    val voto: String, // COMPRAR, MANTENER, VENDER
+    val motivo: String,
+    val premisaAplicada: String
+)
+
+data class CommitteeConsensus(
+    val comprarCount: Int,
+    val mantenerCount: Int,
+    val venderCount: Int,
+    val votes: List<LegendVote>
+)
+
+class CommitteeEngine(
+    private val cloudAiClient: CloudAiClient,
+    private val kb: LegendsKnowledgeBase
+) {
+    fun evaluateAllDeterministic(
+        ticker: String,
+        assetType: String,
         technical: TechnicalSnapshot,
-        filter: CommitteeFilter,
-        cloudAiClient: CloudAiClient,
-        groqKey: String,
-        groqModel: String,
-        openRouterKey: String,
-        nemotronModel: String,
-        denyDataCollection: Boolean,
-        localOnlyMode: Boolean
-    ): CommitteeReport = coroutineScope {
-        val selected = legendsFor(filter)
-        val batches = selected.chunked(4)
+        horizonCode: String,
+        fixedIncome: FixedIncomeAssessment?
+    ): CommitteeConsensus {
+        val isCore = ticker.uppercase() in setOf("SPY", "QQQ", "VOO", "DIA", "IVV")
+        val isFi = assetType.uppercase() in setOf("BONO", "LETRA", "ON")
 
-        val votes = batches.map { batch ->
-            async {
-                evaluateBatch(
-                    batch = batch,
-                    technical = technical,
-                    cloudAiClient = cloudAiClient,
-                    groqKey = groqKey,
-                    groqModel = groqModel,
-                    openRouterKey = openRouterKey,
-                    nemotronModel = nemotronModel,
-                    denyDataCollection = denyDataCollection,
-                    localOnlyMode = localOnlyMode
-                )
-            }
-        }.awaitAll().flatten()
-
-        val consensus = FinancialRulesEngine.computeCommitteeConsensus(votes)
-        val maxCap = FinancialRulesEngine.computeRiskManagerMaxPositionPct(
-            annualizedVolatilityPct = technical.annualizedVolatilityPct,
-            buffettScoreOrNull = technical.buffettScore
-        )
-
-        CommitteeReport(
-            ticker = technical.ticker,
-            filter = filter,
-            votes = votes,
-            consensus = consensus,
-            maxPositionPct = maxCap,
-            technical = technical
-        )
-    }
-
-    private suspend fun evaluateBatch(
-        batch: List<LegendProfile>,
-        technical: TechnicalSnapshot,
-        cloudAiClient: CloudAiClient,
-        groqKey: String,
-        groqModel: String,
-        openRouterKey: String,
-        nemotronModel: String,
-        denyDataCollection: Boolean,
-        localOnlyMode: Boolean
-    ): List<LegendVote> {
-        val namesList = batch.joinToString("; ") { "${it.nombre} (${it.foco})" }
-        val prompt = buildString {
-            appendLine("Evaluá el activo ${technical.ticker} según cada inversor: $namesList.")
-            appendLine("Datos reales: precio ${String.format("%.2f", technical.lastClose)}, var 30d ${String.format("%.1f", technical.monthlyReturnPct)}%, volatilidad anual ${String.format("%.1f", technical.annualizedVolatilityPct)}%, RSI ${String.format("%.1f", technical.rsi14)}, Buffett ${technical.buffettLabel}, temática ${technical.megatendencia}, señal técnica ${technical.gaugeLabel}.")
-            appendLine("Respondé SOLO JSON con formato {\"votos\":[{\"nombre\":\"...\",\"senal\":1|0|-1,\"confianza\":0.75,\"motivo\":\"1 frase corta en castellano\"}]}.")
-        }
-
-        val raw = cloudAiClient.completeJsonPrompt(
-            prompt = prompt,
-            maxTokens = 700,
-            groqKey = groqKey,
-            groqModel = groqModel,
-            openRouterKey = openRouterKey,
-            nemotronModel = nemotronModel,
-            denyDataCollection = denyDataCollection,
-            localOnlyMode = localOnlyMode
-        )
-
-        val parsed = raw?.let { parseBatchVotes(it, batch) }
-        if (!parsed.isNullOrEmpty()) return parsed
-
-        return batch.map { deterministicLegendVote(it, technical) }
-    }
-
-    private fun parseBatchVotes(rawText: String, batch: List<LegendProfile>): List<LegendVote>? {
-        val start = rawText.indexOf('{')
-        val end = rawText.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        return runCatching {
-            val root = json.parseToJsonElement(rawText.substring(start, end + 1)).jsonObject
-            val arr = root["votos"]?.jsonArray ?: return null
-            val byName = arr.mapNotNull { el ->
-                val o = el.jsonObject
-                val name = o["nombre"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                val senal = (o["senal"]?.jsonPrimitive?.intOrNull ?: 0).coerceIn(-1, 1)
-                val conf = (o["confianza"]?.jsonPrimitive?.doubleOrNull ?: 0.65).coerceIn(0.1, 1.0)
-                val motivo = o["motivo"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
-                if (name.isEmpty()) null else name.lowercase() to Triple(senal, conf, motivo)
-            }.toMap()
-
-            batch.map { profile ->
-                val hit = byName.entries.firstOrNull { profile.nombre.lowercase().contains(it.key) || it.key.contains(profile.nombre.lowercase()) }?.value
-                if (hit != null) {
-                    LegendVote(profile.nombre, profile.estilo.label, hit.first, hit.second, hit.third)
+        val votes = kb.allLegends().map { legend ->
+            val (voto, motivo) = when (legend.id) {
+                "dumrauf" -> if (fixedIncome != null) {
+                    when (fixedIncome.signal) {
+                        FixedIncomeSignal.OPORTUNIDAD -> "COMPRAR" to "${fixedIncome.veredictoCorto}: ${fixedIncome.tirLabel}."
+                        FixedIncomeSignal.ALERTA -> "VENDER" to "${fixedIncome.veredictoCorto}: conviene rotar."
+                        FixedIncomeSignal.NEUTRO -> "MANTENER" to "${fixedIncome.veredictoCorto}."
+                    }
                 } else {
-                    deterministicLegendVote(profile, TechnicalSnapshot("", "USD", 0.0, 0.0, 25.0, 50.0, null, null, 0.0, "", 0.0, 0.0, 0.0, 0.0, 3, "3/5", "", "MANTENER", "Mantener"))
+                    "MANTENER" to "Instrumento de renta variable: aplicar control de liquidez en pesos."
+                }
+                "fink", "bogle" -> when {
+                    isCore && technical.rsi14 < 68.0 -> "COMPRAR" to "Activo núcleo diversificado ideal para acumular."
+                    horizonCode == "CORTO_PLAZO" && !isFi -> "MANTENER" to "En corto plazo priorizar liquidez y renta fija corta."
+                    else -> "MANTENER" to "Complemento táctico: mantener peso moderado junto al núcleo."
+                }
+                "marks" -> if (fixedIncome != null && (fixedIncome.paridadPct ?: 0.0) >= 104.0) {
+                    "VENDER" to "Paridad sobre 104%: riesgo asimétrico en contra."
+                } else if (technical.rsi14 <= 38.0) {
+                    "COMPRAR" to "Zona castigada cerca del piso técnico."
+                } else {
+                    "MANTENER" to "Sin margen extremo; cuidar riesgo de caída."
+                }
+                "buffett", "munger", "graham", "templeton" -> when {
+                    isFi && fixedIncome?.signal == FixedIncomeSignal.OPORTUNIDAD -> "COMPRAR" to "Buen margen en tasa real o bajo par."
+                    technical.rsi14 <= 40.0 && technical.lastClose >= technical.sma200 * 0.90 -> "COMPRAR" to "Margen de seguridad cerca de soporte con tendencia sana."
+                    technical.rsi14 >= 72.0 -> "VENDER" to "Precio exigido en zona de sobrecompra."
+                    else -> "MANTENER" to "Esperar mejor margen de seguridad para sumar."
+                }
+                "lynch", "fisher", "livermore" -> when {
+                    technical.trendLabel == "Alcista" && technical.rsi14 in 42.0..66.0 -> "COMPRAR" to "Tendencia alcista confirmada sin sobrecompra."
+                    technical.trendLabel == "Bajista" -> "VENDER" to "Tendencia bajista: esperar reversión confirmada."
+                    else -> "MANTENER" to "Tendencia lateral: aguardar quiebre de techo."
+                }
+                else -> when { // dalio, soros
+                    technical.speedometerScore >= 0.25f -> "COMPRAR" to "Señal técnica y flujo favorables respetando tope de 15%."
+                    technical.speedometerScore <= -0.25f -> "VENDER" to "Flujo técnico débil: reducir exposición."
+                    else -> "MANTENER" to "Mantener diversificación por moneda y plazo."
                 }
             }
-        }.getOrNull()
-    }
-
-    private fun deterministicLegendVote(profile: LegendProfile, t: TechnicalSnapshot): LegendVote {
-        val (senal, conf, motivo) = when (profile.estilo) {
-            CommitteeFilter.VALUE -> when {
-                (t.buffettScore == null || t.buffettScore >= 4) && t.rsi14 < 58.0 ->
-                    Triple(1, 0.80, "Calidad ${t.buffettLabel} con valuación técnica razonable.")
-                t.rsi14 > 72.0 -> Triple(-1, 0.70, "Precio extendido respecto a margen de seguridad.")
-                else -> Triple(0, 0.60, "Esperar mejor punto de entrada cerca de soporte.")
-            }
-            CommitteeFilter.GROWTH -> when {
-                t.monthlyReturnPct > 2.0 && t.rsi14 < 70.0 ->
-                    Triple(1, 0.78, "Impulso positivo (${String.format("%.1f", t.monthlyReturnPct)}% 30d) en ${t.megatendencia}.")
-                t.monthlyReturnPct < -8.0 -> Triple(-1, 0.68, "Debilidad reciente de tendencia.")
-                else -> Triple(0, 0.62, "Consolidando tendencia.")
-            }
-            else -> when {
-                t.annualizedVolatilityPct >= 50.0 ->
-                    Triple(-1, 0.82, "Volatilidad elevada (${String.format("%.0f", t.annualizedVolatilityPct)}% anual).")
-                t.rsi14 in 35.0..60.0 ->
-                    Triple(1, 0.72, "Relación riesgo/retorno equilibrada.")
-                else -> Triple(0, 0.65, "Mantener tamaño acotado por riesgo.")
-            }
+            LegendVote(
+                id = legend.id,
+                nombre = legend.nombre,
+                estilo = legend.estilo,
+                voto = voto,
+                motivo = motivo,
+                premisaAplicada = legend.premisas.firstOrNull().orEmpty()
+            )
         }
-        return LegendVote(profile.nombre, profile.estilo.label, senal, conf, motivo)
+
+        return CommitteeConsensus(
+            comprarCount = votes.count { it.voto == "COMPRAR" },
+            mantenerCount = votes.count { it.voto == "MANTENER" },
+            venderCount = votes.count { it.voto == "VENDER" },
+            votes = votes
+        )
     }
 }

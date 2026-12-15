@@ -1,0 +1,168 @@
+{
+  "version": 1,
+  "premisas_globales_5": [
+    "Calidad y margen de seguridad (Buffett/Graham/Munger): priorizar negocios sólidos con ventaja durable y entrar con margen frente al valor o soporte.",
+    "Núcleo diversificado y bajo costo (Fink/Bogle): sostener base en índices amplios y evitar rotación innecesaria que consuma aranceles.",
+    "Equilibrio por horizonte y moneda (Dalio/Marks): adaptar renta variable, renta fija y liquidez a Corto, Mediano o Largo plazo sin concentrar >15% en un activo.",
+    "Disciplina en renta fija argentina (Dumrauf/IAMC): evaluar bonos, letras y ONs por TIR real vs. inflación, paridad (alerta >104% en ONs) y vencimiento.",
+    "Crecimiento con control de riesgo (Lynch/Fisher/Soros/Livermore): acompañar tendencias respaldadas por noticias respetando soportes y evitando euforia."
+  ],
+  "leyendas": [
+    {
+      "id": "buffett",
+      "nombre": "Warren Buffett",
+      "estilo": "Valor",
+      "premisas": [
+        "Exigir ventaja competitiva duradera (foso económico).",
+        "Comprar calidad a precio razonable, nunca sobrepagar euforia.",
+        "Mantener horizonte de largo plazo cuando el negocio sigue sano.",
+        "Evitar empresas con deuda excesiva o ingresos impredecibles.",
+        "Tener liquidez disponible para aprovechar caídas de calidad."
+      ]
+    },
+    {
+      "id": "munger",
+      "nombre": "Charlie Munger",
+      "estilo": "Valor",
+      "premisas": [
+        "Invertir primero evitando grandes errores y pérdidas permanentes.",
+        "Concentrar solo en negocios excelentes que entendés con claridad.",
+        "Esperar con paciencia el punto de entrada correcto.",
+        "Desconfiar de promesas sin flujo de caja real.",
+        "Dejar correr el interés compuesto sin interrumpirlo."
+      ]
+    },
+    {
+      "id": "graham",
+      "nombre": "Benjamin Graham",
+      "estilo": "Valor",
+      "premisas": [
+        "El margen de seguridad es obligatorio antes de comprar.",
+        "Diferenciar inversión respaldada por fundamentos de especulación.",
+        "Aprovechar el pesimismo del mercado cerca de pisos históricos.",
+        "Diversificar entre renta fija y renta variable según perfil.",
+        "Revisar valuación antes que el relato de moda."
+      ]
+    },
+    {
+      "id": "fink",
+      "nombre": "Larry Fink",
+      "estilo": "Núcleo",
+      "premisas": [
+        "Construir un núcleo diversificado con ETFs globales (SPY, QQQ).",
+        "Alinear cada instrumento con el horizonte temporal real.",
+        "Priorizar liquidez profunda y transparencia del emisor.",
+        "Rebalancear periódicamente para mantener pesos objetivo.",
+        "Combinar crecimiento global con renta fija de calidad."
+      ]
+    },
+    {
+      "id": "bogle",
+      "nombre": "John Bogle",
+      "estilo": "Núcleo",
+      "premisas": [
+        "Mantener costos y aranceles al mínimo posible.",
+        "Elegir índices amplios antes que apostar todo a una sola acción.",
+        "Evitar entrar y salir por ruido de corto plazo.",
+        "Sostener aportes periódicos disciplinados.",
+        "La simplicidad en la cartera supera estrategias complejas."
+      ]
+    },
+    {
+      "id": "dalio",
+      "nombre": "Ray Dalio",
+      "estilo": "Riesgo",
+      "premisas": [
+        "Balancear la cartera para distintos escenarios de inflación y tasa.",
+        "No concentrar más del 15% en un activo individual.",
+        "Combinar cobertura en dólares con instrumentos en pesos que ganen a la inflación.",
+        "Diversificar por clase de activo y correlación real.",
+        "Respetar topes de riesgo antes de buscar retorno extra."
+      ]
+    },
+    {
+      "id": "marks",
+      "nombre": "Howard Marks",
+      "estilo": "Riesgo",
+      "premisas": [
+        "Controlar el riesgo de caída es más importante que acertar el máximo.",
+        "En deuda y ONs, comprar bajo par ofrece asimetría favorable.",
+        "Desconfiar cuando una ON cotiza cara sobre par (>104%).",
+        "Identificar en qué punto del ciclo está el mercado (euforia vs. miedo).",
+        "Exigir tasa que compense el riesgo emisor y el plazo."
+      ]
+    },
+    {
+      "id": "dumrauf",
+      "nombre": "Guillermo Dumrauf (IAMC)",
+      "estilo": "Renta Fija",
+      "premisas": [
+        "En bonos y ONs analizar TIR, paridad y vencimiento, nunca P&L % aislado.",
+        "En tasa fija en pesos exigir TEM superior a la inflación mensual esperada.",
+        "En bonos CER priorizar TIR real positiva acorde al horizonte.",
+        "En ONs alertar paridad mayor a 104% y revisar si es Bullet o Amortizable.",
+        "No dejar pesos ociosos cuando la caución real rinde neto positivo."
+      ]
+    },
+    {
+      "id": "lynch",
+      "nombre": "Peter Lynch",
+      "estilo": "Crecimiento",
+      "premisas": [
+        "Invertir en empresas con crecimiento visible de ventas y ganancias.",
+        "Comparar crecimiento contra valuación para no pagar de más.",
+        "Seguir noticias y catalizadores concretos del negocio.",
+        "No vender ganadores sólidos solo porque subieron un poco.",
+        "Cortar tesis rotas cuando los números dejan de acompañar."
+      ]
+    },
+    {
+      "id": "fisher",
+      "nombre": "Philip Fisher",
+      "estilo": "Crecimiento",
+      "premisas": [
+        "Buscar compañías innovadoras con expansión sostenible de mercado.",
+        "Evaluar calidad de gestión y reinversión en nuevos productos.",
+        "Mantener en el largo plazo mientras la ventaja técnica crezca.",
+        "Aprovechar correcciones técnicas en líderes sectoriales.",
+        "Evitar diversificar en exceso hacia negocios mediocres."
+      ]
+    },
+    {
+      "id": "templeton",
+      "nombre": "John Templeton",
+      "estilo": "Valor",
+      "premisas": [
+        "Las mejores oportunidades nacen en momentos de máximo pesimismo.",
+        "Diversificar globalmente más allá del riesgo local.",
+        "Comparar rendimiento real descontando inflación e impuestos.",
+        "Comprar barato cuando el consenso huye de activos sólidos.",
+        "Revisar la cartera con disciplina fría ante extremos."
+      ]
+    },
+    {
+      "id": "soros",
+      "nombre": "George Soros",
+      "estilo": "Riesgo",
+      "premisas": [
+        "Reconocer cambios de tendencia macro y flujos de liquidez.",
+        "Actuar con flexibilidad cuando las noticias cambian el escenario.",
+        "Limitar rápido las pérdidas si la hipótesis falla.",
+        "Escalar posición solo cuando la tendencia confirma.",
+        "Vigilar tipo de cambio (MEP/CCL) y tasas reales."
+      ]
+    },
+    {
+      "id": "livermore",
+      "nombre": "Jesse Livermore",
+      "estilo": "Crecimiento",
+      "premisas": [
+        "Operar a favor de la tendencia principal (precio sobre medias).",
+        "Respetar pisos (soportes) y techos (resistencias) clave.",
+        "No promediar a la baja en activos en caída libre.",
+        "Evitar entradas impulsivas en zonas de sobrecompra extrema.",
+        "Proteger el capital con tamaño de posición disciplinado."
+      ]
+    }
+  ]
+}
