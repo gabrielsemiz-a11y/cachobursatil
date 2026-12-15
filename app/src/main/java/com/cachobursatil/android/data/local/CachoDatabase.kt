@@ -9,40 +9,29 @@ import java.time.Instant
 @Database(
     entities = [
         PortfolioEntity::class,
-        PortfolioBalanceEntity::class,
+        BalanceEntity::class,
         PositionEntity::class,
         CaucionEntity::class,
         OperationEntity::class,
         PriceAlertEntity::class,
         CustomAssetEntity::class,
-        PortfolioReviewEntity::class,
-        NewsRagEntity::class
+        NewsItemEntity::class,
+        PortfolioReviewEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class CachoDatabase : RoomDatabase() {
     abstract fun portfolioDao(): PortfolioDao
-    abstract fun alertsDao(): AlertsDao
-    abstract fun customCatalogDao(): CustomCatalogDao
-    abstract fun newsDao(): NewsDao
+    abstract fun marketExtrasDao(): MarketExtrasDao
 
-    suspend fun ensureDefaultPortfolio() {
+    suspend fun ensureDefaultPortfolios() {
         val dao = portfolioDao()
-        if (dao.countPortfolios() == 0) {
+        if (dao.getPortfoliosOnce().isEmpty()) {
             val now = Instant.now().toString()
-            val id = dao.insertPortfolio(
-                PortfolioEntity(
-                    id = 1,
-                    nombre = "Cartera Principal",
-                    objetivo = "LARGO_PLAZO",
-                    nota = "Acumulación de patrimonio y largo plazo",
-                    creadoEn = now,
-                    actualizadoEn = now
-                )
-            )
-            dao.upsertBalance(PortfolioBalanceEntity(id, "ARS", 1_000_000.0, now))
-            dao.upsertBalance(PortfolioBalanceEntity(id, "USD", 500.0, now))
+            dao.createPortfolioAtomic("Cartera Largo Plazo", "LARGO_PLAZO", 1_000_000.0, 500.0, now)
+            dao.createPortfolioAtomic("Cartera Mediano Plazo", "MEDIANO_PLAZO", 500_000.0, 0.0, now)
+            dao.createPortfolioAtomic("Cartera Corto Plazo", "CORTO_PLAZO", 300_000.0, 0.0, now)
         }
     }
 
@@ -52,11 +41,15 @@ abstract class CachoDatabase : RoomDatabase() {
 
         fun getInstance(context: Context): CachoDatabase {
             return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
+                val instance = Room.databaseBuilder(
                     context.applicationContext,
                     CachoDatabase::class.java,
-                    "cacho_bursatil.db"
-                ).build().also { INSTANCE = it }
+                    "cacho_bursatil_v4.db"
+                )
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                INSTANCE = instance
+                instance
             }
         }
     }

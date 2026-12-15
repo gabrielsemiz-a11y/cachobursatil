@@ -5,214 +5,228 @@ import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 
-enum class AnalysisDepth(val label: String, val maxTokens: Int) {
-    RAPIDO("Rápido", 450),
-    EQUILIBRADO("Equilibrado", 900),
-    PROFUNDO("Profundo", 1600)
+enum class AiProviderOption(val id: String, val label: String) {
+    LOCAL("LOCAL", "Asistente en el teléfono (Sin conexión)"),
+    GROQ("GROQ", "Groq (Gratis)"),
+    NVIDIA("NVIDIA", "NVIDIA (Gratis)"),
+    GEMINI("GEMINI", "Gemini (Gratis)"),
+    OPENROUTER("OPENROUTER", "OpenRouter (Modelos gratis)");
+
+    companion object {
+        fun fromId(id: String?): AiProviderOption =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: GROQ
+    }
 }
 
-data class EvaluationCriteriaConfig(
-    val buffett: Boolean = true,
-    val fink: Boolean = true,
-    val dumraufIamc: Boolean = true,
-    val grahamBogleDalio: Boolean = true,
-    val tecnicoTradingView: Boolean = true,
-    val noticiasRecientes3d: Boolean = true
-)
-
-data class AppSettingsSnapshot(
-    val inflacionMensualCer: Double = 2.5,
-    val simFeePct: Double = 0.6,
-    val defaultTcMep: Double = 0.0,
-    val privacyPercentagesOnly: Boolean = true,
-    val openRouterDenyDataCollection: Boolean = true,
+data class SettingsSnapshot(
+    val activeProvider: AiProviderOption = AiProviderOption.GROQ,
     val localOnlyMode: Boolean = false,
-    val analysisDepth: AnalysisDepth = AnalysisDepth.EQUILIBRADO,
-    val criteria: EvaluationCriteriaConfig = EvaluationCriteriaConfig(),
-    val groqModel: String = "llama-3.3-70b-versatile",
-    val openRouterNemotronModel: String = "nvidia/nemotron-3-ultra-550b-a55b:free",
-    val localModelPath: String = "",
+    val cerMonthlyPct: Double = 2.5,
+    val brokerFeePct: Double = 0.6,
+    val groqModel: String = "openai/gpt-oss-20b",
+    val nvidiaModel: String = "meta/llama-3.3-70b-instruct",
+    val geminiModel: String = "gemini-2.5-flash",
+    val openRouterModel: String = "nvidia/nemotron-3-nano-30b-a3b:free",
+    val selectedLocalModelId: String = "qwen3_1_7b",
+    val customLocalModelPath: String = "",
     val pcSyncUrl: String = "",
-    val groqConfigured: Boolean = false,
+    val hasGroqKey: Boolean = false,
+    val hasNvidiaKey: Boolean = false,
+    val hasGeminiKey: Boolean = false,
+    val hasOpenRouterKey: Boolean = false,
     val groqMasked: String = "",
-    val openRouterConfigured: Boolean = false,
-    val openRouterMasked: String = "",
-    val geminiConfigured: Boolean = false,
+    val nvidiaMasked: String = "",
     val geminiMasked: String = "",
-    val iolConfigured: Boolean = false,
-    val iolUsername: String = ""
+    val openRouterMasked: String = "",
+    val keystoreUnavailable: Boolean = false,
+    val keystoreResetNotice: Boolean = false
 )
 
-class SecurePrefsStore(context: Context) {
-    private val prefs: SharedPreferences = createEncryptedPrefs(context)
+class SecurePrefsStore(private val context: Context) {
 
-    private fun createEncryptedPrefs(context: Context): SharedPreferences {
+    companion object {
+        private const val FILE_NAME = "cacho_bursatil_secure_v4"
+
+        private const val KEY_ACTIVE_PROVIDER = "active_provider"
+        private const val KEY_LOCAL_ONLY = "local_only_mode"
+        private const val KEY_CER_MONTHLY = "cer_monthly_pct"
+        private const val KEY_BROKER_FEE = "broker_fee_pct"
+
+        private const val KEY_GROQ_MODEL = "groq_model"
+        private const val KEY_NVIDIA_MODEL = "nvidia_model"
+        private const val KEY_GEMINI_MODEL = "gemini_model"
+        private const val KEY_OPENROUTER_MODEL = "openrouter_model"
+
+        private const val KEY_LOCAL_MODEL_ID = "local_model_id"
+        private const val KEY_CUSTOM_LOCAL_PATH = "custom_local_model_path"
+        private const val KEY_PC_SYNC_URL = "pc_sync_url"
+
+        private const val KEY_GROQ_API = "groq_api_key"
+        private const val KEY_NVIDIA_API = "nvidia_api_key"
+        private const val KEY_GEMINI_API = "gemini_api_key"
+        private const val KEY_OPENROUTER_API = "openrouter_api_key"
+    }
+
+    @Volatile
+    var keystoreUnavailable: Boolean = false
+        private set
+
+    @Volatile
+    var keystoreResetNotice: Boolean = false
+        private set
+
+    private val prefs: SharedPreferences? by lazy { createEncryptedPrefsOrNull() }
+
+    private fun createEncryptedPrefsOrNull(): SharedPreferences? {
         return try {
-            val masterKey = MasterKey.Builder(context)
-                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                .build()
-            EncryptedSharedPreferences.create(
-                context,
-                FILE_NAME,
-                masterKey,
-                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-            )
+            buildEncryptedPrefs()
         } catch (_: Exception) {
-            context.getSharedPreferences(FALLBACK_FILE_NAME, Context.MODE_PRIVATE)
+            // Recuperación segura ante corrupción de Keystore: borrar solo el archivo cifrado roto y regenerar.
+            // NUNCA caer a SharedPreferences en texto plano.
+            try {
+                context.deleteSharedPreferences(FILE_NAME)
+                keystoreResetNotice = true
+                buildEncryptedPrefs()
+            } catch (_: Exception) {
+                keystoreUnavailable = true
+                null
+            }
         }
     }
 
-    fun getSnapshot(): AppSettingsSnapshot {
-        val groq = getGroqApiKey()
-        val openRouter = getOpenRouterApiKey()
-        val gemini = getGeminiApiKey()
-        val iolUser = prefs.getString(KEY_IOL_USER, "").orEmpty()
-        val iolPass = getIolPassword()
-        val depthRaw = prefs.getString(KEY_DEPTH, AnalysisDepth.EQUILIBRADO.name).orEmpty()
-        val depth = runCatching { AnalysisDepth.valueOf(depthRaw) }.getOrDefault(AnalysisDepth.EQUILIBRADO)
-
-        return AppSettingsSnapshot(
-            inflacionMensualCer = prefs.getString(KEY_CER_PCT, "2.5")?.toDoubleOrNull() ?: 2.5,
-            simFeePct = prefs.getString(KEY_SIM_FEE, "0.6")?.toDoubleOrNull() ?: 0.6,
-            defaultTcMep = prefs.getString(KEY_DEFAULT_MEP, "0.0")?.toDoubleOrNull() ?: 0.0,
-            privacyPercentagesOnly = prefs.getBoolean(KEY_PRIVACY_PCT_ONLY, true),
-            openRouterDenyDataCollection = prefs.getBoolean(KEY_OR_DENY_COLLECTION, true),
-            localOnlyMode = prefs.getBoolean(KEY_LOCAL_ONLY, false),
-            analysisDepth = depth,
-            criteria = EvaluationCriteriaConfig(
-                buffett = prefs.getBoolean(KEY_CRIT_BUFFETT, true),
-                fink = prefs.getBoolean(KEY_CRIT_FINK, true),
-                dumraufIamc = prefs.getBoolean(KEY_CRIT_DUMRAUF, true),
-                grahamBogleDalio = prefs.getBoolean(KEY_CRIT_GRAHAM, true),
-                tecnicoTradingView = prefs.getBoolean(KEY_CRIT_TECNICO, true),
-                noticiasRecientes3d = prefs.getBoolean(KEY_CRIT_NOTICIAS, true)
-            ),
-            groqModel = prefs.getString(KEY_GROQ_MODEL, "llama-3.3-70b-versatile").orEmpty(),
-            openRouterNemotronModel = prefs.getString(
-                KEY_OR_NEMOTRON_MODEL,
-                "nvidia/nemotron-3-ultra-550b-a55b:free"
-            ).orEmpty(),
-            localModelPath = prefs.getString(KEY_LOCAL_MODEL_PATH, "").orEmpty(),
-            pcSyncUrl = prefs.getString(KEY_PC_SYNC_URL, "").orEmpty(),
-            groqConfigured = groq.isNotBlank(),
-            groqMasked = maskSecret(groq),
-            openRouterConfigured = openRouter.isNotBlank(),
-            openRouterMasked = maskSecret(openRouter),
-            geminiConfigured = gemini.isNotBlank(),
-            geminiMasked = maskSecret(gemini),
-            iolConfigured = iolUser.isNotBlank() && iolPass.isNotBlank(),
-            iolUsername = iolUser
+    private fun buildEncryptedPrefs(): SharedPreferences {
+        val masterKey = MasterKey.Builder(context)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        return EncryptedSharedPreferences.create(
+            context,
+            FILE_NAME,
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
         )
     }
 
-    fun getGroqApiKey(): String = prefs.getString(KEY_GROQ_API, "").orEmpty().trim()
-    fun getOpenRouterApiKey(): String = prefs.getString(KEY_OPENROUTER_API, "").orEmpty().trim()
-    fun getGeminiApiKey(): String = prefs.getString(KEY_GEMINI_API, "").orEmpty().trim()
-    fun getIolUsername(): String = prefs.getString(KEY_IOL_USER, "").orEmpty().trim()
-    fun getIolPassword(): String = prefs.getString(KEY_IOL_PASS, "").orEmpty().trim()
+    fun getGroqApiKey(): String = prefs?.getString(KEY_GROQ_API, "")?.trim().orEmpty()
+    fun getNvidiaApiKey(): String = prefs?.getString(KEY_NVIDIA_API, "")?.trim().orEmpty()
+    fun getGeminiApiKey(): String = prefs?.getString(KEY_GEMINI_API, "")?.trim().orEmpty()
+    fun getOpenRouterApiKey(): String = prefs?.getString(KEY_OPENROUTER_API, "")?.trim().orEmpty()
 
-    fun saveApiKeys(
-        groqKey: String? = null,
-        openRouterKey: String? = null,
-        geminiKey: String? = null,
-        iolUser: String? = null,
-        iolPass: String? = null
-    ) {
-        prefs.edit().apply {
-            groqKey?.let { if (it.isNotBlank()) putString(KEY_GROQ_API, it.trim()) }
-            openRouterKey?.let { if (it.isNotBlank()) putString(KEY_OPENROUTER_API, it.trim()) }
-            geminiKey?.let { if (it.isNotBlank()) putString(KEY_GEMINI_API, it.trim()) }
-            iolUser?.let { putString(KEY_IOL_USER, it.trim()) }
-            iolPass?.let { if (it.isNotBlank()) putString(KEY_IOL_PASS, it.trim()) }
-        }.apply()
+    fun getApiKeyFor(provider: AiProviderOption): String = when (provider) {
+        AiProviderOption.GROQ -> getGroqApiKey()
+        AiProviderOption.NVIDIA -> getNvidiaApiKey()
+        AiProviderOption.GEMINI -> getGeminiApiKey()
+        AiProviderOption.OPENROUTER -> getOpenRouterApiKey()
+        AiProviderOption.LOCAL -> ""
     }
 
-    fun saveMarketParams(inflacionCer: Double, feePct: Double = 0.6) {
-        prefs.edit()
-            .putString(KEY_CER_PCT, inflacionCer.coerceIn(0.0, 50.0).toString())
-            .putString(KEY_SIM_FEE, feePct.coerceIn(0.0, 5.0).toString())
-            .apply()
-    }
-
-    fun savePrivacySettings(
-        percentagesOnly: Boolean,
-        openRouterDenyCollection: Boolean,
-        localOnly: Boolean
-    ) {
-        prefs.edit()
-            .putBoolean(KEY_PRIVACY_PCT_ONLY, percentagesOnly)
-            .putBoolean(KEY_OR_DENY_COLLECTION, openRouterDenyCollection)
-            .putBoolean(KEY_LOCAL_ONLY, localOnly)
-            .apply()
-    }
-
-    fun saveModelsAndSync(
-        groqModel: String,
-        nemotronModel: String,
-        localModelPath: String,
-        pcSyncUrl: String
-    ) {
-        prefs.edit()
-            .putString(KEY_GROQ_MODEL, groqModel.trim().ifBlank { "llama-3.3-70b-versatile" })
-            .putString(
-                KEY_OR_NEMOTRON_MODEL,
-                nemotronModel.trim().ifBlank { "nvidia/nemotron-3-ultra-550b-a55b:free" }
-            )
-            .putString(KEY_LOCAL_MODEL_PATH, localModelPath.trim())
-            .putString(KEY_PC_SYNC_URL, pcSyncUrl.trim().trimEnd('/'))
-            .apply()
-    }
-
-    fun saveAnalysisDepth(depth: AnalysisDepth) {
-        prefs.edit().putString(KEY_DEPTH, depth.name).apply()
-    }
-
-    fun saveCriteria(criteria: EvaluationCriteriaConfig) {
-        prefs.edit()
-            .putBoolean(KEY_CRIT_BUFFETT, criteria.buffett)
-            .putBoolean(KEY_CRIT_FINK, criteria.fink)
-            .putBoolean(KEY_CRIT_DUMRAUF, criteria.dumraufIamc)
-            .putBoolean(KEY_CRIT_GRAHAM, criteria.grahamBogleDalio)
-            .putBoolean(KEY_CRIT_TECNICO, criteria.tecnicoTradingView)
-            .putBoolean(KEY_CRIT_NOTICIAS, criteria.noticiasRecientes3d)
-            .apply()
-    }
-
-    companion object {
-        private const val FILE_NAME = "cacho_bursatil_secure_prefs"
-        private const val FALLBACK_FILE_NAME = "cacho_bursatil_prefs_fallback"
-
-        const val KEY_GROQ_API = "groq_api_key"
-        const val KEY_OPENROUTER_API = "openrouter_api_key"
-        const val KEY_GEMINI_API = "gemini_api_key"
-        const val KEY_IOL_USER = "iol_username"
-        const val KEY_IOL_PASS = "iol_password"
-
-        private const val KEY_CER_PCT = "inflacion_mensual_cer"
-        private const val KEY_SIM_FEE = "sim_fee_pct"
-        private const val KEY_DEFAULT_MEP = "default_tc_mep"
-        private const val KEY_PRIVACY_PCT_ONLY = "privacy_pct_only"
-        private const val KEY_OR_DENY_COLLECTION = "openrouter_deny_collection"
-        private const val KEY_LOCAL_ONLY = "local_only_mode"
-        private const val KEY_DEPTH = "analysis_depth"
-        private const val KEY_GROQ_MODEL = "groq_model"
-        private const val KEY_OR_NEMOTRON_MODEL = "openrouter_nemotron_model"
-        private const val KEY_LOCAL_MODEL_PATH = "local_model_path"
-        private const val KEY_PC_SYNC_URL = "pc_sync_url"
-
-        private const val KEY_CRIT_BUFFETT = "crit_buffett"
-        private const val KEY_CRIT_FINK = "crit_fink"
-        private const val KEY_CRIT_DUMRAUF = "crit_dumrauf"
-        private const val KEY_CRIT_GRAHAM = "crit_graham"
-        private const val KEY_CRIT_TECNICO = "crit_tecnico"
-        private const val KEY_CRIT_NOTICIAS = "crit_noticias"
-
-        fun maskSecret(raw: String): String {
-            val cleaned = raw.trim()
-            if (cleaned.isEmpty()) return ""
-            if (cleaned.length <= 8) return "•".repeat(cleaned.length)
-            return "${cleaned.take(4)}••••${cleaned.takeLast(4)}"
+    fun getModelFor(provider: AiProviderOption): String {
+        val snap = getSnapshot()
+        return when (provider) {
+            AiProviderOption.GROQ -> snap.groqModel
+            AiProviderOption.NVIDIA -> snap.nvidiaModel
+            AiProviderOption.GEMINI -> snap.geminiModel
+            AiProviderOption.OPENROUTER -> snap.openRouterModel
+            AiProviderOption.LOCAL -> snap.selectedLocalModelId
         }
+    }
+
+    fun getSnapshot(): SettingsSnapshot {
+        val p = prefs
+        val groqKey = getGroqApiKey()
+        val nvidiaKey = getNvidiaApiKey()
+        val geminiKey = getGeminiApiKey()
+        val openRouterKey = getOpenRouterApiKey()
+        return SettingsSnapshot(
+            activeProvider = AiProviderOption.fromId(p?.getString(KEY_ACTIVE_PROVIDER, AiProviderOption.GROQ.id)),
+            localOnlyMode = p?.getBoolean(KEY_LOCAL_ONLY, false) ?: false,
+            cerMonthlyPct = (p?.getFloat(KEY_CER_MONTHLY, 2.5f) ?: 2.5f).toDouble(),
+            brokerFeePct = (p?.getFloat(KEY_BROKER_FEE, 0.6f) ?: 0.6f).toDouble(),
+            groqModel = p?.getString(KEY_GROQ_MODEL, "openai/gpt-oss-20b")?.ifBlank { "openai/gpt-oss-20b" } ?: "openai/gpt-oss-20b",
+            nvidiaModel = p?.getString(KEY_NVIDIA_MODEL, "meta/llama-3.3-70b-instruct")?.ifBlank { "meta/llama-3.3-70b-instruct" } ?: "meta/llama-3.3-70b-instruct",
+            geminiModel = p?.getString(KEY_GEMINI_MODEL, "gemini-2.5-flash")?.ifBlank { "gemini-2.5-flash" } ?: "gemini-2.5-flash",
+            openRouterModel = p?.getString(KEY_OPENROUTER_MODEL, "nvidia/nemotron-3-nano-30b-a3b:free")?.ifBlank { "nvidia/nemotron-3-nano-30b-a3b:free" } ?: "nvidia/nemotron-3-nano-30b-a3b:free",
+            selectedLocalModelId = p?.getString(KEY_LOCAL_MODEL_ID, "qwen3_1_7b")?.ifBlank { "qwen3_1_7b" } ?: "qwen3_1_7b",
+            customLocalModelPath = p?.getString(KEY_CUSTOM_LOCAL_PATH, "").orEmpty(),
+            pcSyncUrl = p?.getString(KEY_PC_SYNC_URL, "").orEmpty(),
+            hasGroqKey = groqKey.isNotBlank(),
+            hasNvidiaKey = nvidiaKey.isNotBlank(),
+            hasGeminiKey = geminiKey.isNotBlank(),
+            hasOpenRouterKey = openRouterKey.isNotBlank(),
+            groqMasked = maskSecret(groqKey),
+            nvidiaMasked = maskSecret(nvidiaKey),
+            geminiMasked = maskSecret(geminiKey),
+            openRouterMasked = maskSecret(openRouterKey),
+            keystoreUnavailable = keystoreUnavailable,
+            keystoreResetNotice = keystoreResetNotice
+        )
+    }
+
+    fun setActiveProvider(provider: AiProviderOption) {
+        prefs?.edit()?.putString(KEY_ACTIVE_PROVIDER, provider.id)?.apply()
+    }
+
+    fun setLocalOnlyMode(enabled: Boolean) {
+        prefs?.edit()?.putBoolean(KEY_LOCAL_ONLY, enabled)?.apply()
+    }
+
+    fun saveApiKey(provider: AiProviderOption, key: String): Boolean {
+        val p = prefs ?: return false
+        val clean = key.trim()
+        val keyPref = when (provider) {
+            AiProviderOption.GROQ -> KEY_GROQ_API
+            AiProviderOption.NVIDIA -> KEY_NVIDIA_API
+            AiProviderOption.GEMINI -> KEY_GEMINI_API
+            AiProviderOption.OPENROUTER -> KEY_OPENROUTER_API
+            AiProviderOption.LOCAL -> return true
+        }
+        p.edit().putString(keyPref, clean).apply()
+        return true
+    }
+
+    fun clearApiKey(provider: AiProviderOption) {
+        val keyPref = when (provider) {
+            AiProviderOption.GROQ -> KEY_GROQ_API
+            AiProviderOption.NVIDIA -> KEY_NVIDIA_API
+            AiProviderOption.GEMINI -> KEY_GEMINI_API
+            AiProviderOption.OPENROUTER -> KEY_OPENROUTER_API
+            AiProviderOption.LOCAL -> return
+        }
+        prefs?.edit()?.remove(keyPref)?.apply()
+    }
+
+    fun saveModelFor(provider: AiProviderOption, modelId: String) {
+        val clean = modelId.trim()
+        if (clean.isBlank()) return
+        val keyPref = when (provider) {
+            AiProviderOption.GROQ -> KEY_GROQ_MODEL
+            AiProviderOption.NVIDIA -> KEY_NVIDIA_MODEL
+            AiProviderOption.GEMINI -> KEY_GEMINI_MODEL
+            AiProviderOption.OPENROUTER -> KEY_OPENROUTER_MODEL
+            AiProviderOption.LOCAL -> KEY_LOCAL_MODEL_ID
+        }
+        prefs?.edit()?.putString(keyPref, clean)?.apply()
+    }
+
+    fun saveCustomLocalModelPath(path: String) {
+        prefs?.edit()?.putString(KEY_CUSTOM_LOCAL_PATH, path.trim())?.apply()
+    }
+
+    fun saveMarketParams(cerMonthlyPct: Double, brokerFeePct: Double) {
+        prefs?.edit()?.apply {
+            putFloat(KEY_CER_MONTHLY, cerMonthlyPct.coerceIn(0.0, 50.0).toFloat())
+            putFloat(KEY_BROKER_FEE, brokerFeePct.coerceIn(0.0, 5.0).toFloat())
+            apply()
+        }
+    }
+
+    fun savePcSyncUrl(url: String) {
+        prefs?.edit()?.putString(KEY_PC_SYNC_URL, url.trim())?.apply()
+    }
+
+    private fun maskSecret(secret: String): String {
+        if (secret.isBlank()) return ""
+        if (secret.length <= 8) return "••••"
+        return "${secret.take(4)}••••${secret.takeLast(4)}"
     }
 }

@@ -1,65 +1,59 @@
 package com.cachobursatil.android.ui.navigation
 
+import android.content.Context
+import android.content.Intent
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.Analytics
-import androidx.compose.material.icons.filled.FactCheck
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.ShowChart
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.AccountBalanceWallet
+import androidx.compose.material.icons.rounded.Analytics
+import androidx.compose.material.icons.rounded.FactCheck
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.core.content.FileProvider
 import com.cachobursatil.android.ui.screens.AjustesScreen
 import com.cachobursatil.android.ui.screens.AnalisisScreen
 import com.cachobursatil.android.ui.screens.AuditoriaScreen
 import com.cachobursatil.android.ui.screens.CarterasScreen
 import com.cachobursatil.android.ui.screens.MercadoScreen
-import com.cachobursatil.android.ui.theme.BgCanvas
-import com.cachobursatil.android.ui.theme.BgSurface
+import com.cachobursatil.android.ui.theme.CanvasDark
+import com.cachobursatil.android.ui.theme.CardDark
 import com.cachobursatil.android.ui.theme.EmeraldGain
-import com.cachobursatil.android.ui.theme.TextPrimary
 import com.cachobursatil.android.ui.theme.TextSecondary
+import com.cachobursatil.android.ui.viewmodel.BottomTab
 import com.cachobursatil.android.ui.viewmodel.MainViewModel
+import java.io.File
 
-private enum class MainTab(val label: String, val icon: ImageVector) {
-    MERCADO("Mercado", Icons.Default.ShowChart),
-    CARTERAS("Carteras", Icons.Default.AccountBalanceWallet),
-    AUDITORIA("Auditoría", Icons.Default.FactCheck),
-    ANALISIS("Análisis", Icons.Default.Analytics)
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CachoApp(viewModel: MainViewModel) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
+    val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    var currentTab by remember { mutableStateOf(MainTab.MERCADO) }
-    var showSettings by remember { mutableStateOf(false) }
+    BackHandler(enabled = state.tabHistory.isNotEmpty()) {
+        viewModel.navigateBackTab()
+    }
 
     LaunchedEffect(state.snackbarMessage) {
         val msg = state.snackbarMessage
@@ -69,134 +63,168 @@ fun CachoApp(viewModel: MainViewModel) {
         }
     }
 
-    val activePortfolioName = state.portfolios
-        .firstOrNull { it.id == state.activePortfolioId }
-        ?.let { "${it.nombre} · ${it.objetivo.replace("_", " ")}" }
-        ?: "Cartera Principal"
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) viewModel.exportBackupToUri(uri)
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.previewRestoreFromUri(uri)
+    }
+
+    val exportCsvLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv")
+    ) { uri ->
+        if (uri != null) viewModel.exportPortfolioCsvToUri(uri)
+    }
+
+    val importLocalModelLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.importLocalModelFromUri(uri)
+    }
 
     Scaffold(
-        containerColor = BgCanvas,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            TopAppBar(
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = BgSurface,
-                    titleContentColor = TextPrimary
-                ),
-                navigationIcon = {
-                    if (showSettings) {
-                        IconButton(onClick = { showSettings = false }) {
-                            Icon(
-                                Icons.AutoMirrored.Filled.ArrowBack,
-                                contentDescription = "Volver",
-                                tint = TextPrimary
-                            )
-                        }
-                    }
-                },
-                title = {
-                    Column {
-                        Text(
-                            text = if (showSettings) "Ajustes" else "Cacho Bursátil",
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        if (!showSettings) {
-                            Text(
-                                text = activePortfolioName,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = EmeraldGain
-                            )
-                        }
-                    }
-                },
-                actions = {
-                    if (!showSettings) {
-                        IconButton(onClick = { showSettings = true }) {
-                            Icon(Icons.Default.Settings, contentDescription = "Ajustes", tint = TextSecondary)
-                        }
-                    }
-                }
-            )
-        },
+        containerColor = CanvasDark,
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
-            if (!showSettings) {
-                NavigationBar(containerColor = BgSurface) {
-                    MainTab.entries.forEach { tab ->
-                        NavigationBarItem(
-                            selected = currentTab == tab,
-                            onClick = { currentTab = tab },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) }
+            NavigationBar(containerColor = CardDark) {
+                BottomTab.entries.forEach { tab ->
+                    val selected = state.activeTab == tab
+                    NavigationBarItem(
+                        selected = selected,
+                        onClick = { viewModel.selectTab(tab) },
+                        icon = {
+                            Icon(
+                                imageVector = tabIcon(tab),
+                                contentDescription = tab.label
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = tab.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = EmeraldGain,
+                            selectedTextColor = EmeraldGain,
+                            indicatorColor = EmeraldGain.copy(alpha = 0.16f),
+                            unselectedIconColor = TextSecondary,
+                            unselectedTextColor = TextSecondary
                         )
-                    }
+                    )
                 }
             }
         }
     ) { innerPadding ->
-        Box(modifier = Modifier.padding(innerPadding)) {
-            if (showSettings) {
-                AjustesScreen(
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            when (state.activeTab) {
+                BottomTab.MERCADO -> MercadoScreen(
                     state = state,
-                    onSaveMarketParams = viewModel::saveMarketParams,
-                    onSavePrivacy = viewModel::savePrivacySettings,
-                    onSaveAdvanced = viewModel::saveApiKeysAndModels,
-                    onRunConnectionTests = viewModel::runConnectionTests,
-                    onPingPc = viewModel::pingPcSync,
-                    onGenerateBackup = viewModel::generateBackupJson,
-                    onRestoreBackup = viewModel::restoreBackupJson
+                    onSelectCategory = viewModel::selectCategory,
+                    onSearchChange = viewModel::updateMarketSearch,
+                    onRefreshMarket = { viewModel.refreshMarket() },
+                    onRefreshRadar = viewModel::refreshRadarOpportunities,
+                    onOpenAnalysis = { ticker -> viewModel.openAnalysisFor(ticker) },
+                    onQuickBuy = { prefill -> viewModel.prefillTrade(prefill, navigateToCarteras = true) },
+                    onCreateAlert = viewModel::createPriceAlert,
+                    onDeleteAlert = viewModel::deletePriceAlert,
+                    onAddCustomAsset = viewModel::addCustomAsset
                 )
-            } else {
-                when (currentTab) {
-                    MainTab.MERCADO -> MercadoScreen(
-                        state = state,
-                        onRefreshMarket = viewModel::refreshMarket,
-                        onCreateCaucion = { cap, tna, days -> viewModel.createCaucion(cap, tna, days) },
-                        onLoadRanking = viewModel::loadRankingAndRadar,
-                        onAddAlert = viewModel::addPriceAlert,
-                        onDeleteAlert = viewModel::deletePriceAlert,
-                        onAnalyzeTicker = { ticker ->
-                            currentTab = MainTab.ANALISIS
-                            viewModel.runOrchestratedAnalysis(ticker)
+
+                BottomTab.CARTERAS -> CarterasScreen(
+                    state = state,
+                    onSelectHorizon = viewModel::selectHorizon,
+                    onSelectPortfolio = viewModel::selectPortfolio,
+                    onCreatePortfolio = viewModel::createPortfolio,
+                    onDeletePortfolio = viewModel::deletePortfolio,
+                    onAdjustBalance = viewModel::adjustBalance,
+                    onExecuteTrade = viewModel::executeTrade,
+                    onClearTradePrefill = viewModel::clearTradePrefill,
+                    onCreateCaucion = viewModel::createCaucion,
+                    onLiquidateCaucion = viewModel::liquidateCaucion,
+                    onQuickDecision = viewModel::runQuickDecisionInPortfolio,
+                    onOpenAnalysis = { ticker -> viewModel.openAnalysisFor(ticker) },
+                    onExportCsv = { exportCsvLauncher.launch("cacho_cartera.csv") }
+                )
+
+                BottomTab.AUDITORIA -> AuditoriaScreen(
+                    state = state,
+                    onExecuteRecommendation = viewModel::executeAuditRecommendation,
+                    onOpenAnalysis = { ticker -> viewModel.openAnalysisFor(ticker) },
+                    onGoToCarteras = { viewModel.selectTab(BottomTab.CARTERAS) }
+                )
+
+                BottomTab.ANALISIS -> AnalisisScreen(
+                    state = state,
+                    onRunAnalysis = { ticker -> viewModel.runAnalysis(ticker) },
+                    onChangeRange = viewModel::changeAnalysisRange,
+                    onQuickBuy = { prefill -> viewModel.prefillTrade(prefill, navigateToCarteras = true) },
+                    onCreateAlert = viewModel::createPriceAlert,
+                    onSharePdf = {
+                        val file = viewModel.generateAnalysisPdfFile()
+                        if (file != null) {
+                            sharePdfFile(context, file)
                         }
-                    )
+                    }
+                )
 
-                    MainTab.CARTERAS -> CarterasScreen(
-                        state = state,
-                        onSelectPortfolio = viewModel::selectPortfolio,
-                        onCreatePortfolio = viewModel::createPortfolio,
-                        onUpdateBalance = viewModel::updateBalance,
-                        onExecuteTrade = viewModel::executeTrade,
-                        onLiquidarCaucion = viewModel::liquidarCaucion,
-                        onExportCsv = viewModel::exportPositionsCsv,
-                        onDismissCsv = viewModel::dismissCsvPreview
-                    )
-
-                    MainTab.AUDITORIA -> AuditoriaScreen(
-                        state = state,
-                        onRunAudit = viewModel::runPortfolioAudit,
-                        onStopAudit = viewModel::stopAudit,
-                        onToggleDecision = viewModel::toggleDecisionSelected,
-                        onTogglePercent = viewModel::toggleDecisionPercent,
-                        onExecuteThreePhase = viewModel::executeThreePhasePlan,
-                        onChangeDepth = viewModel::setAnalysisDepth,
-                        onChangeCriteria = viewModel::updateCriteria
-                    )
-
-                    MainTab.ANALISIS -> AnalisisScreen(
-                        state = state,
-                        onTickerChange = viewModel::updateAnalysisTicker,
-                        onAnalyze = viewModel::runOrchestratedAnalysis,
-                        onStopAnalysis = viewModel::stopAnalysis,
-                        onSelectFilter = viewModel::selectCommitteeFilter,
-                        onRunCommittee = viewModel::runCommittee13Legends,
-                        onRefreshNews = viewModel::refreshNews,
-                        onChangeDepth = viewModel::setAnalysisDepth,
-                        onChangeCriteria = viewModel::updateCriteria,
-                        onGeneratePdf = { viewModel.generateAnalysisPdfFile(context) },
-                        onPostMessage = viewModel::postMessage
-                    )
-                }
+                BottomTab.AJUSTES -> AjustesScreen(
+                    state = state,
+                    onSelectProvider = viewModel::setActiveProvider,
+                    onToggleLocalOnly = viewModel::setLocalOnlyMode,
+                    onSaveApiKey = viewModel::saveApiKey,
+                    onClearApiKey = viewModel::clearApiKey,
+                    onTestProvider = viewModel::testProviderAndFetchFreeModels,
+                    onSelectModel = viewModel::selectModelForProvider,
+                    onStartLocalDownload = viewModel::startLocalModelDownload,
+                    onCancelLocalDownload = viewModel::cancelLocalModelDownload,
+                    onDeleteLocalModel = viewModel::deleteInstalledLocalModel,
+                    onImportLocalModel = { importLocalModelLauncher.launch(arrayOf("*/*")) },
+                    onSaveMarketParams = viewModel::saveMarketParams,
+                    onRunDiagnostics = viewModel::runConnectionDiagnostics,
+                    onTestPcSync = viewModel::testPcSync,
+                    onExportBackup = { exportBackupLauncher.launch("cacho_respaldo.json") },
+                    onImportBackup = { importBackupLauncher.launch(arrayOf("application/json", "*/*")) },
+                    onConfirmRestore = viewModel::confirmRestoreBackup,
+                    onCancelRestore = viewModel::cancelRestorePreview,
+                    onExportCsv = { exportCsvLauncher.launch("cacho_cartera.csv") }
+                )
             }
         }
+    }
+}
+
+private fun tabIcon(tab: BottomTab): ImageVector = when (tab) {
+    BottomTab.MERCADO -> Icons.Rounded.ShowChart
+    BottomTab.CARTERAS -> Icons.Rounded.AccountBalanceWallet
+    BottomTab.AUDITORIA -> Icons.Rounded.FactCheck
+    BottomTab.ANALISIS -> Icons.Rounded.Analytics
+    BottomTab.AJUSTES -> Icons.Rounded.Settings
+}
+
+private fun sharePdfFile(context: Context, file: File) {
+    runCatching {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/pdf"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "Informe Cacho Bursátil")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        context.startActivity(Intent.createChooser(shareIntent, "Compartir informe PDF"))
     }
 }
