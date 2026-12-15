@@ -84,7 +84,7 @@ class CachoV4EngineTests {
             inflationMonthlyPct = 2.5,
             startDate = LocalDate.of(2026, 6, 15)
         )
-        assertEquals(CaucionOpportunityLevel.SIN_DATO, empty.opportunityLevel)
+        assertEquals(CaucionOpportunityLevel.NO_CONVIENE, empty.opportunityLevel)
     }
 
     @Test
@@ -127,7 +127,7 @@ class CachoV4EngineTests {
 
     @Test
     fun valuationEngineRespectsVn100ScaleAndNeverInventsMep() {
-        val balances = listOf(BalanceEntity(1L, "ARS", 100_000.0))
+        val balances = listOf(BalanceEntity(1L, "ARS", 100_000.0, "2026-06-15T00:00:00Z"))
         val positions = listOf(
             PositionEntity(
                 portfolioId = 1L, ticker = "AL30", moneda = "ARS", tipo = "BONO",
