@@ -303,6 +303,23 @@ fun TradingViewSpeedometer(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = "Foto técnica del instante",
+                style = MaterialTheme.typography.titleSmall,
+                color = TextPrimary,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = "Indicadores del momento · Puede cambiar en la rueda",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextSecondary
+            )
+        }
         Canvas(
             modifier = Modifier
                 .fillMaxWidth(0.75f)

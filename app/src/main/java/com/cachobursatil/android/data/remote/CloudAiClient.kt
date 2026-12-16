@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -259,25 +260,31 @@ class CloudAiClient(
             ).forEach { if (it !in this) add(it) }
         }
 
-        for (provider in cloudOrder) {
-            val key = securePrefs.getApiKeyFor(provider)
-            if (key.isBlank()) continue
-            val model = securePrefs.getModelFor(provider)
-            val reply = cloudSemaphore.withPermit {
-                runCatching {
-                    when (provider) {
-                        AiProviderOption.GROQ -> callOpenAiCompatible("$GROQ_BASE/chat/completions", key, model, systemPrompt, safeUserPrompt, maxTokens, forceDenyDataCollection = false)
-                        AiProviderOption.NVIDIA -> callOpenAiCompatible("$NVIDIA_BASE/chat/completions", key, model, systemPrompt, safeUserPrompt, maxTokens, forceDenyDataCollection = false)
-                        AiProviderOption.OPENROUTER -> callOpenAiCompatible("$OPENROUTER_BASE/chat/completions", key, model, systemPrompt, safeUserPrompt, maxTokens, forceDenyDataCollection = true)
-                        AiProviderOption.GEMINI -> callGemini(key, model, systemPrompt, safeUserPrompt, maxTokens)
-                        AiProviderOption.LOCAL -> null
+        val cloudResult = withTimeoutOrNull(60_000L) {
+            for (provider in cloudOrder) {
+                val key = securePrefs.getApiKeyFor(provider)
+                if (key.isBlank()) continue
+                val model = securePrefs.getModelFor(provider)
+                val reply = cloudSemaphore.withPermit {
+                    withTimeoutOrNull(18_000L) {
+                        runCatching {
+                            when (provider) {
+                                AiProviderOption.GROQ -> callOpenAiCompatible("$GROQ_BASE/chat/completions", key, model, systemPrompt, safeUserPrompt, maxTokens, forceDenyDataCollection = false)
+                                AiProviderOption.NVIDIA -> callOpenAiCompatible("$NVIDIA_BASE/chat/completions", key, model, systemPrompt, safeUserPrompt, maxTokens, forceDenyDataCollection = false)
+                                AiProviderOption.OPENROUTER -> callOpenAiCompatible("$OPENROUTER_BASE/chat/completions", key, model, systemPrompt, safeUserPrompt, maxTokens, forceDenyDataCollection = true)
+                                AiProviderOption.GEMINI -> callGemini(key, model, systemPrompt, safeUserPrompt, maxTokens)
+                                AiProviderOption.LOCAL -> null
+                            }
+                        }.getOrNull()
                     }
-                }.getOrNull()
+                }
+                if (!reply.isNullOrBlank()) {
+                    return@withTimeoutOrNull reply to "Asistente en la nube"
+                }
             }
-            if (!reply.isNullOrBlank()) {
-                return@withContext reply to "Asistente en la nube"
-            }
+            null
         }
+        if (cloudResult != null) return@withContext cloudResult
 
         // 3. Respaldo automático en el teléfono si hay modelo descargado
         val localBackup = localLlmManager.generateResponse(
@@ -300,9 +307,10 @@ class CloudAiClient(
         fivePremises: List<String>,
         topNewsHeadlines: List<String>,
         fixedIncomeSummary: String = "",
-        macroContextSummary: String = ""
+        macroContextSummary: String = "",
+        situationBriefSummary: String = ""
     ): AiVerdict = withContext(Dispatchers.IO) {
-        val systemPrompt = "Sos un asesor bursátil argentino claro y objetivo. Respondé SOLO en JSON válido con claves: accion (COMPRAR|MANTENER|VENDER), confianza (entero 40..95), resumen (2 frases en castellano argentino), puntos_clave (lista de 3 frases cortas), riesgo (1 frase), entrada_sugerida (1 frase). Nunca menciones términos de sistemas."
+        val systemPrompt = "Sos un asesor bursátil argentino claro y objetivo. Premisa obligatoria: en activos en pesos exigí ganarle a la inflación local proyectada; en CEDEARs o activos en USD exigí ganarle a la inflación de EE.UU. y evaluá el impacto de las tasas de la Reserva Federal (si suben, comprimen valuaciones). Respondé SOLO en JSON válido con claves: accion (COMPRAR|MANTENER|VENDER), confianza (entero 40..95), resumen (2 frases en castellano argentino), puntos_clave (lista de 3 frases cortas), riesgo (1 frase), entrada_sugerida (1 frase). Nunca menciones términos de sistemas."
 
         val userPrompt = buildString {
             appendLine("Instrumento: $ticker | Horizonte de cartera: $horizonLabel | Peso en cartera: ${"%.1f".format(portfolioWeightPct)}%")
@@ -311,6 +319,9 @@ class CloudAiClient(
                 appendLine("Renta fija: $fixedIncomeSummary")
             } else {
                 appendLine("Indicadores: Precio=${"%.2f".format(technical.lastClose)} ${technical.currency}, RSI14=${"%.1f".format(technical.rsi14)}, Tendencia=${technical.trendLabel}, Soporte=${"%.2f".format(technical.soporte20d)}, Resistencia=${"%.2f".format(technical.resistencia20d)}, Señal=${technical.tradingViewSummary}")
+            }
+            if (situationBriefSummary.isNotBlank()) {
+                appendLine(situationBriefSummary)
             }
             if (macroContextSummary.isNotBlank()) {
                 appendLine(macroContextSummary)

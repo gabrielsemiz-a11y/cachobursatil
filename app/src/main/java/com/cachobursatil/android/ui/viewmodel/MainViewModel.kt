@@ -1000,6 +1000,16 @@ class MainViewModel(
                     inflationMonthlyPct = st.macroSnapshot.inflationMonthlyPct,
                     onProgress = { progress ->
                         _uiState.update { it.copy(analysisProgress = progress) }
+                    },
+                    onPartialResult = { partial ->
+                        _uiState.update {
+                            it.copy(
+                                isAnalyzing = false,
+                                analysisResult = partial,
+                                macroSnapshot = partial.macroSnapshot ?: it.macroSnapshot,
+                                analysisProgress = null
+                            )
+                        }
                     }
                 )
             }.onSuccess { result ->

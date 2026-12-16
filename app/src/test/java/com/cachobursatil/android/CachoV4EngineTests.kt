@@ -15,6 +15,10 @@ import com.cachobursatil.android.domain.engine.FixedIncomeEvaluator
 import com.cachobursatil.android.domain.engine.FixedIncomeSignal
 import com.cachobursatil.android.domain.engine.PortfolioValuationEngine
 import com.cachobursatil.android.domain.engine.TechnicalEngine
+import com.cachobursatil.android.domain.engine.MacroSnapshot
+import com.cachobursatil.android.domain.engine.SituationBriefEngine
+import com.cachobursatil.android.domain.engine.TickerCatalog
+import com.cachobursatil.android.data.local.NewsItemEntity
 import okhttp3.OkHttpClient
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -212,5 +216,54 @@ class CachoV4EngineTests {
         )
         assertEquals(110_200.0, eval.cobroEstimado100k, 50.0)
         assertTrue(eval.tirLabel.contains("mensual"))
+    }
+
+    @Test
+    fun bymaCaucionDecimalNormalizationAndTickerCatalogWork() {
+        assertEquals(24.0, MarketApiClient.normalizeCaucionTnaPct(0.24), 0.001)
+        assertEquals(26.5, MarketApiClient.normalizeCaucionTnaPct(0.265), 0.001)
+        assertEquals(24.0, MarketApiClient.normalizeCaucionTnaPct(24.0), 0.001)
+
+        val byTicker = TickerCatalog.search("XLP")
+        assertTrue(byTicker.any { it.ticker == "XLP" && it.description.contains("consumo", ignoreCase = true) })
+
+        val byKeyword = TickerCatalog.search("consumo")
+        assertTrue(byKeyword.any { it.ticker == "XLP" })
+    }
+
+    @Test
+    fun cer2027CurveAndSituationBriefWork() {
+        assertNotNull(FixedIncomeCatalog.findSpec("TZXM7"))
+        assertNotNull(FixedIncomeCatalog.findSpec("TZXA7"))
+        assertNotNull(FixedIncomeCatalog.findSpec("TZX27"))
+        assertNotNull(FixedIncomeCatalog.findSpec("TZXS7"))
+        assertEquals("2027-06-30", FixedIncomeCatalog.findSpec("TZX27")?.fechaVencimientoIso)
+
+        val tech = TechnicalEngine.createSyntheticSnapshot("NVDA", 119.22, "USD")
+        val sampleNews = listOf(
+            NewsItemEntity(
+                id = "n1",
+                titulo = "Nvidia falls amid China chip restrictions and oil surge",
+                fuente = "CNBC",
+                url = "https://cnbc.com",
+                publicadaEn = "2026-12-15T18:00:00Z",
+                resumen = "Tariff pressure and Fed rate hikes weigh on tech valuations.",
+                sesgo = "NEGATIVO",
+                activosCsv = "NVDA,GEOPOLITICA",
+                guardadaEn = "2026-12-15T18:00:00Z"
+            )
+        )
+        val brief = SituationBriefEngine.build(
+            ticker = "NVDA",
+            assetType = "CEDEAR",
+            currency = "USD",
+            technical = tech,
+            fixedIncome = null,
+            macro = MacroSnapshot(),
+            news = sampleNews
+        )
+        assertTrue(brief.geopoliticalRiskHigh)
+        assertTrue(brief.sourceNames.contains("CNBC"))
+        assertTrue(brief.geopoliticalLine.contains("China", ignoreCase = true) || brief.geopoliticalLine.contains("semiconductores", ignoreCase = true))
     }
 }

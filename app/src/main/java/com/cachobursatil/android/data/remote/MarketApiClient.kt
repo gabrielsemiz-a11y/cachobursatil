@@ -50,6 +50,14 @@ suspend fun OkHttpClient.executeCancellable(request: Request): Response =
 class MarketApiClient(private val client: OkHttpClient) {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+    companion object {
+        /** BYMA Open Data suele informar la tasa como fracción decimal (0,24 = 24,0%). */
+        fun normalizeCaucionTnaPct(rawRate: Double): Double {
+            if (rawRate <= 0.0) return 0.0
+            return if (rawRate < 3.0) rawRate * 100.0 else rawRate
+        }
+    }
+
     private val arZone = ZoneId.of("America/Argentina/Buenos_Aires")
 
     companion object {
@@ -142,12 +150,13 @@ class MarketApiClient(private val client: OkHttpClient) {
             val days = obj["daysToMaturity"]?.jsonPrimitive?.intOrNull ?: return@forEach
             if (days <= 0) return@forEach
 
-            val rate = obj["trade"]?.jsonPrimitive?.doubleOrNull
+            val rawRate = obj["trade"]?.jsonPrimitive?.doubleOrNull
                 ?: obj["vwap"]?.jsonPrimitive?.doubleOrNull
                 ?: obj["settlementPrice"]?.jsonPrimitive?.doubleOrNull
                 ?: obj["closingPrice"]?.jsonPrimitive?.doubleOrNull
                 ?: 0.0
-            if (rate <= 0.0) return@forEach
+            if (rawRate <= 0.0) return@forEach
+            val rate = normalizeCaucionTnaPct(rawRate)
 
             val tradeHourRaw = obj["tradeHour"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
             if (tradeHourRaw.isBlank()) return@forEach

@@ -66,6 +66,7 @@ import com.cachobursatil.android.domain.engine.ArNumberParser
 import com.cachobursatil.android.domain.engine.CommitteeFilter
 import com.cachobursatil.android.domain.engine.Formatters
 import com.cachobursatil.android.domain.engine.FullAnalysisResult
+import com.cachobursatil.android.domain.engine.TickerCatalog
 import com.cachobursatil.android.domain.engine.LegendVote
 import com.cachobursatil.android.ui.components.ActionPillButton
 import com.cachobursatil.android.ui.components.ArDecimalField
@@ -145,10 +146,8 @@ fun AnalisisScreen(
 
                 OutlinedTextField(
                     value = tickerInput,
-                    onValueChange = { raw: String ->
-                        tickerInput = raw.uppercase().filter { ch: Char ->
-                            ch.isLetterOrDigit() || ch == '.' || ch == '-'
-                        }.take(12)
+                    onValueChange = { raw ->
+                        tickerInput = raw.uppercase().filter { it.isLetterOrDigit() || it == '.' || it == '-' }.take(12)
                     },
                     label = { Text("Especie", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     supportingText = { Text("Ej: AAPL, GGAL, AL30, YMCQO", color = TextSecondary) },
@@ -162,6 +161,7 @@ fun AnalisisScreen(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.Characters,
+                        autoCorrectEnabled = false,
                         imeAction = ImeAction.Search
                     ),
                     keyboardActions = KeyboardActions(
@@ -181,6 +181,65 @@ fun AnalisisScreen(
                         unfocusedTextColor = TextPrimary
                     )
                 )
+
+                val analysisSuggestions = remember(tickerInput, state.allKnownQuotes, state.positions) {
+                    if (tickerInput.isBlank() || tickerInput.equals(result?.ticker, ignoreCase = true)) {
+                        emptyList()
+                    } else {
+                        TickerCatalog.search(
+                            query = tickerInput,
+                            liveQuotes = state.allKnownQuotes,
+                            positions = state.positions,
+                            limit = 6
+                        )
+                    }
+                }
+                if (analysisSuggestions.isNotEmpty() && !state.isAnalyzing) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(CardElevated, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        analysisSuggestions.forEach { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        tickerInput = item.ticker
+                                        focusManager.clearFocus()
+                                        onRunAnalysis(item.ticker)
+                                    }
+                                    .padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "${item.ticker} · ${item.assetType}",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = TextPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = item.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Text(
+                                    text = "Analizar",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = CyanAccent,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
 
                 ActionPillButton(
                     text = if (state.isAnalyzing) "Analizando..." else "Analizar",
@@ -364,32 +423,94 @@ fun AnalisisScreen(
                 )
             }
 
-            // 3. Evaluación de Renta Fija / ON + Contexto Macro
-            result.fixedIncome?.let { assessment ->
-                result.macroSnapshot?.let { macro ->
-                    item(key = "macro_context") {
-                        CachoCard(borderColor = CyanAccent.copy(alpha = 0.4f)) {
+            // 2b. Resumen de situación visible para el inversor (mismo insumo que evalúan los 13 expertos)
+            result.situationBrief?.let { brief ->
+                item(key = "resumen_situacion") {
+                    val biasColor = when (brief.newsBias) {
+                        "POSITIVO" -> EmeraldGain
+                        "NEGATIVO" -> CrimsonLoss
+                        else -> AmberAlert
+                    }
+                    CachoCard(borderColor = CyanAccent.copy(alpha = 0.5f)) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             Text(
-                                text = "Contexto de inflación y licitaciones",
+                                text = "Resumen de situación",
                                 style = MaterialTheme.typography.titleSmall,
-                                color = CyanAccent,
+                                color = TextPrimary,
                                 fontWeight = FontWeight.Bold
                             )
-                            Text(
-                                text = macro.formatForUi(),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextPrimary
-                            )
-                            if (macro.auctionSummary.isNotBlank()) {
-                                Text(
-                                    text = macro.auctionSummary,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = TextSecondary
-                                )
+                            StatusPill(text = "Noticias: ${brief.newsBias}", color = biasColor)
+                            if (brief.geopoliticalRiskHigh) {
+                                StatusPill(text = "Ruido macro/geopolítico", color = AmberAlert)
                             }
+                        }
+                        Text(
+                            text = brief.technicalLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextPrimary
+                        )
+                        HorizontalDivider(color = BorderSubtle)
+                        Text(
+                            text = brief.companyLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextPrimary
+                        )
+                        HorizontalDivider(color = BorderSubtle)
+                        Text(
+                            text = brief.geopoliticalLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextSecondary
+                        )
+                        if (brief.sourceNames.isNotEmpty()) {
+                            Text(
+                                text = "Fuentes consultadas: ${brief.sourceNames.joinToString(" · ")}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = CyanAccent
+                            )
                         }
                     }
                 }
+            }
+
+            // 3. Contexto Macro (Inflación local / EE.UU. + tasas Fed) y Renta Fija
+            result.macroSnapshot?.let { macro ->
+                item(key = "macro_context") {
+                    val isUsdOrCedear = result.assetType.equals("CEDEAR", ignoreCase = true) ||
+                        result.currency.equals("USD", ignoreCase = true)
+                    CachoCard(borderColor = CyanAccent.copy(alpha = 0.4f)) {
+                        Text(
+                            text = if (isUsdOrCedear) "Contexto EE.UU., tasas Fed e inflación" else "Contexto de inflación y licitaciones",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = CyanAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (isUsdOrCedear) {
+                            Text(
+                                text = macro.formatForUsUi(),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextPrimary
+                            )
+                        }
+                        Text(
+                            text = macro.formatForUi(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isUsdOrCedear) TextSecondary else TextPrimary
+                        )
+                        if (!isUsdOrCedear && macro.auctionSummary.isNotBlank()) {
+                            Text(
+                                text = macro.auctionSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = TextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+            result.fixedIncome?.let { assessment ->
                 item(key = "renta_fija") {
                     FixedIncomeAssessmentCard(assessment = assessment)
                 }
@@ -520,6 +641,21 @@ private fun VerdictMainCard(result: FullAnalysisResult) {
     val changeColor = if (result.technical.changePeriodPct >= 0.0) EmeraldGain else CrimsonLoss
 
     CachoCard(borderColor = actionColor.copy(alpha = 0.55f)) {
+        if (result.verdictPending) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Elaborando consejo personalizado (hasta 60 s)...",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CyanAccent,
+                    fontWeight = FontWeight.SemiBold
+                )
+                LinearProgressIndicator(
+                    modifier = Modifier.fillMaxWidth().height(4.dp),
+                    color = CyanAccent,
+                    trackColor = CardElevated
+                )
+            }
+        }
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

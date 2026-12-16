@@ -30,7 +30,11 @@ data class MacroSnapshot(
     val lastMacroFetchIso: String = "",
     val auctionSummary: String = "Última licitación: BONCER CER +8,2% a +8,6% · LECAPs ~2,2–2,5% TEM · Tasas cortas ~24–25%",
     val auctionNewsDateIso: String = "",
-    val macroHeadlines: List<String> = emptyList()
+    val macroHeadlines: List<String> = emptyList(),
+    val usInflationAnnualPct: Double = 3.7,
+    val usInflationForecastPct: Double = 3.5,
+    val fedFundsRange: String = "4,00% - 4,25%",
+    val fedCycleSummary: String = "Fed en ciclo alcista (+25 pb el 09/12/2026; dot plot proyecta 2–3 subas en 2027, comprime valuaciones)"
 ) {
     fun isInflationHorizonValid(today: LocalDate = CaucionCalculator.todayAr()): Boolean {
         val until = runCatching { LocalDate.parse(inflationHorizonUntilIso) }.getOrNull() ?: return false
@@ -45,12 +49,21 @@ data class MacroSnapshot(
     fun formatForUi(): String {
         val mens = Formatters.pct(inflationMonthlyPct, signed = false)
         val anual = Formatters.pct(inflationAnnualPct, signed = false)
-        return "Inflación promedio prevista: $mens mensual (~$anual anual) · $inflationSourceLabel (vigente hasta ${formatShortDate(inflationHorizonUntilIso)})"
+        return "Inflación local prevista: $mens mensual (~$anual anual) · $inflationSourceLabel (vigente hasta ${formatShortDate(inflationHorizonUntilIso)})"
+    }
+
+    fun formatForUsUi(): String {
+        val usCpi = Formatters.pct(usInflationAnnualPct, signed = false)
+        val usEst = Formatters.pct(usInflationForecastPct, signed = false)
+        return "EE.UU.: Inflación $usCpi anual (est. ~$usEst) · Tasa Fed $fedFundsRange · $fedCycleSummary"
     }
 
     fun formatForAiPrompt(): String = buildString {
-        appendLine("Contexto macro vigente (medios y REM últimos 7 días / horizonte semestral):")
-        appendLine("- Inflación promedio esperada: ${"%.2f".format(inflationMonthlyPct)}% mensual (~${"%.1f".format(inflationAnnualPct)}% anual) · Fuente: $inflationSourceLabel · Vigencia hasta $inflationHorizonUntilIso.")
+        appendLine("Contexto macro vigente (medios, REM y Fed últimos 7 días / horizonte semestral):")
+        appendLine("- Inflación local esperada (AR): ${"%.2f".format(inflationMonthlyPct)}% mensual (~${"%.1f".format(inflationAnnualPct)}% anual) · Fuente: $inflationSourceLabel · Vigencia hasta $inflationHorizonUntilIso.")
+        appendLine("- Regla pesos: toda inversión en ARS debe intentar ganarle a esa inflación local.")
+        appendLine("- EE.UU. (para CEDEARs/USD): Inflación EE.UU. ${"%.1f".format(usInflationAnnualPct)}% anual (est. ${"%.1f".format(usInflationForecastPct)}%) · Tasa Fed $fedFundsRange · $fedCycleSummary.")
+        appendLine("- Regla CEDEARs: exigir retorno esperado en USD superior a la inflación de EE.UU. y ponderar compresión de múltiplos si la Fed sube tasas.")
         if (auctionSummary.isNotBlank()) {
             appendLine("- Licitaciones y tasas recientes (<=7 días): $auctionSummary")
         }

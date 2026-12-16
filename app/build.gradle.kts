@@ -14,8 +14,8 @@ android {
         applicationId = "com.cachobursatil.android"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "4.0.2"
+        versionCode = 9
+        versionName = "4.0.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

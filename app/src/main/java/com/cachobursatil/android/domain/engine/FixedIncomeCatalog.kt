@@ -64,9 +64,28 @@ object FixedIncomeCatalog {
             tirReferenciaPct = 6.50, esquemaPago = "BULLET"
         ),
         FixedIncomeSpec(
+            ticker = "TZXM7", assetType = "BONO", currency = "ARS", tipoAjuste = "CER",
+            fechaVencimientoIso = "2027-03-31", valorTecnicoHoy100Vn = 140.0,
+            tirReferenciaPct = 5.40, esquemaPago = "BULLET",
+            notaLicitacion = "Curva CER 2027 · Cupón cero"
+        ),
+        FixedIncomeSpec(
+            ticker = "TZXA7", assetType = "BONO", currency = "ARS", tipoAjuste = "CER",
+            fechaVencimientoIso = "2027-04-30", valorTecnicoHoy100Vn = 138.0,
+            tirReferenciaPct = 5.50, esquemaPago = "BULLET",
+            notaLicitacion = "Curva CER 2027 · Cupón cero"
+        ),
+        FixedIncomeSpec(
             ticker = "TZX27", assetType = "BONO", currency = "ARS", tipoAjuste = "CER",
-            fechaVencimientoIso = "2027-06-30", valorTecnicoHoy100Vn = 148.0,
-            tirReferenciaPct = 8.10, esquemaPago = "BULLET"
+            fechaVencimientoIso = "2027-06-30", valorTecnicoHoy100Vn = 439.5,
+            tirReferenciaPct = 5.25, esquemaPago = "BULLET",
+            notaLicitacion = "Bono cupón cero CER · Paridad ~97,2%"
+        ),
+        FixedIncomeSpec(
+            ticker = "TZXS7", assetType = "BONO", currency = "ARS", tipoAjuste = "CER",
+            fechaVencimientoIso = "2027-09-30", valorTecnicoHoy100Vn = 134.0,
+            tirReferenciaPct = 7.80, esquemaPago = "BULLET",
+            notaLicitacion = "Curva CER 2027 · Cupón cero"
         ),
         FixedIncomeSpec(
             ticker = "TZXD6", assetType = "BONO", currency = "ARS", tipoAjuste = "CER",

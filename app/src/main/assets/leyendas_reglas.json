@@ -1,11 +1,11 @@
 {
-  "version": 1,
+  "version": 2,
   "premisas_globales_5": [
-    "Calidad y margen de seguridad (Buffett/Graham/Munger): priorizar negocios sólidos con ventaja durable y entrar con margen frente al valor o soporte.",
+    "Ganarle a la inflación real (AR y EE.UU.): en pesos superar la inflación local esperada; en CEDEARs superar la inflación de EE.UU. y medir el impacto de las tasas de la Fed.",
+    "Calidad compuesta y valuación (Buffett/Damodaran/Terry Smith): exigir alto retorno sobre el capital y flujo de caja que justifique el múltiplo actual.",
     "Núcleo diversificado y bajo costo (Fink/Bogle): sostener base en índices amplios y evitar rotación innecesaria que consuma aranceles.",
-    "Equilibrio por horizonte y moneda (Dalio/Marks): adaptar renta variable, renta fija y liquidez a Corto, Mediano o Largo plazo sin concentrar >15% en un activo.",
-    "Disciplina en renta fija argentina (Dumrauf/IAMC): evaluar bonos, letras y ONs por TIR real vs. inflación, paridad (alerta >104% en ONs) y vencimiento.",
-    "Crecimiento con control de riesgo (Lynch/Fisher/Soros/Livermore): acompañar tendencias respaldadas por noticias respetando soportes y evitando euforia."
+    "Equilibrio por horizonte y riesgo geopolítico (Dalio/Marks/Soros): ponderar guerras, petróleo, China/chips y no concentrar >15% en un activo.",
+    "Disciplina en renta fija argentina (Dumrauf/IAMC): evaluar bonos, letras y ONs sobre 100 VN reales por TIR real vs. inflación, paridad y vencimiento."
   ],
   "leyendas": [
     {
@@ -117,27 +117,27 @@
       ]
     },
     {
-      "id": "fisher",
-      "nombre": "Philip Fisher",
-      "estilo": "Crecimiento",
+      "id": "damodaran",
+      "nombre": "Aswath Damodaran",
+      "estilo": "Valor",
       "premisas": [
-        "Buscar compañías innovadoras con expansión sostenible de mercado.",
-        "Evaluar calidad de gestión y reinversión en nuevos productos.",
-        "Mantener en el largo plazo mientras la ventaja técnica crezca.",
-        "Aprovechar correcciones técnicas en líderes sectoriales.",
-        "Evitar diversificar en exceso hacia negocios mediocres."
+        "Toda historia de crecimiento debe cerrar con flujo de caja y valuación razonable.",
+        "Tasas de la Fed en alza elevan el costo de capital y comprimen múltiplos de empresas caras.",
+        "Distinguir caídas de precio por miedo de deterioro real de márgenes.",
+        "Comparar valuación actual contra el rango histórico y pares del sector.",
+        "Evitar pagar promesas futuras sin respaldo numérico en balances."
       ]
     },
     {
-      "id": "templeton",
-      "nombre": "John Templeton",
-      "estilo": "Valor",
+      "id": "smith",
+      "nombre": "Terry Smith",
+      "estilo": "Crecimiento",
       "premisas": [
-        "Las mejores oportunidades nacen en momentos de máximo pesimismo.",
-        "Diversificar globalmente más allá del riesgo local.",
-        "Comparar rendimiento real descontando inflación e impuestos.",
-        "Comprar barato cuando el consenso huye de activos sólidos.",
-        "Revisar la cartera con disciplina fría ante extremos."
+        "Comprar empresas de altísima calidad con retorno sobre el capital sostenible.",
+        "No pagar de más por la calidad cuando el mercado descuenta perfección.",
+        "Priorizar balances con poca deuda y poder de fijación de precios frente a inflación y crisis.",
+        "Evaluar cómo resiste el negocio el ruido político, aranceles o conflictos externos.",
+        "Mantener buenos negocios compuestos y evitar operar por ansiedad."
       ]
     },
     {

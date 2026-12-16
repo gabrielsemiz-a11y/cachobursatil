@@ -54,8 +54,8 @@ class LegendsKnowledgeBase(private val context: Context) {
             LegendProfile("marks", "Howard Marks", "Riesgo", listOf("Controlar riesgo y comprar bajo par.")),
             LegendProfile("dumrauf", "Guillermo Dumrauf (IAMC)", "Renta Fija", listOf("Evaluar TIR real, paridad y vencimiento.")),
             LegendProfile("lynch", "Peter Lynch", "Crecimiento", listOf("Crecimiento visible a precio justo.")),
-            LegendProfile("fisher", "Philip Fisher", "Crecimiento", listOf("Innovación sostenible de largo plazo.")),
-            LegendProfile("templeton", "John Templeton", "Valor", listOf("Comprar calidad en pesimismo.")),
+            LegendProfile("damodaran", "Aswath Damodaran", "Valor", listOf("Flujo de caja y valuación acorde a tasas de la Fed.")),
+            LegendProfile("smith", "Terry Smith", "Crecimiento", listOf("Calidad compuesta, alto retorno sobre capital y resiliencia.")),
             LegendProfile("soros", "George Soros", "Riesgo", listOf("Seguir flujos macro y cortar pérdidas rápido.")),
             LegendProfile("livermore", "Jesse Livermore", "Crecimiento", listOf("Operar a favor de la tendencia principal."))
         )
@@ -95,7 +95,8 @@ class CommitteeEngine(
         assetType: String,
         technical: TechnicalSnapshot,
         horizonCode: String,
-        fixedIncome: FixedIncomeAssessment?
+        fixedIncome: FixedIncomeAssessment?,
+        situationBrief: SituationBrief? = null
     ): CommitteeConsensus {
         val isCore = ticker.uppercase() in setOf("SPY", "QQQ", "VOO", "DIA", "IVV")
         val isFi = assetType.uppercase() in setOf("BONO", "LETRA", "ON")
@@ -123,13 +124,29 @@ class CommitteeEngine(
                 } else {
                     "MANTENER" to "Sin margen extremo; cuidar riesgo de caída."
                 }
-                "buffett", "munger", "graham", "templeton" -> when {
+                "damodaran" -> when {
+                    isFi && fixedIncome?.signal == FixedIncomeSignal.OPORTUNIDAD -> "COMPRAR" to "Valuación y TIR real compensan el riesgo de tasa."
+                    technical.high52w > 0.0 && technical.lastClose <= technical.high52w * 0.78 && situationBrief?.newsBias != "NEGATIVO" ->
+                        "COMPRAR" to "Corrección fuerte desde máximo de 52 semanas mejora el margen frente a tasas Fed."
+                    technical.rsi14 >= 70.0 || (situationBrief?.geopoliticalRiskHigh == true && technical.trendLabel == "Bajista") ->
+                        "VENDER" to "Múltiplo vulnerable ante tasas altas y ruido corporativo/geopolítico."
+                    else -> "MANTENER" to "Exigir que los balances justifiquen la valuación con tasas de la Fed restrictivas."
+                }
+                "smith" -> when {
+                    isFi -> "MANTENER" to "Prioriza acciones de calidad compuesta antes que instrumentos de renta fija."
+                    technical.trendLabel == "Alcista" && situationBrief?.newsBias != "NEGATIVO" && technical.rsi14 < 65.0 ->
+                        "COMPRAR" to "Calidad con tendencia sana y sin deterioro en noticias recientes."
+                    situationBrief?.newsBias == "NEGATIVO" && technical.trendLabel == "Bajista" ->
+                        "VENDER" to "Presión en noticias corporativas y tendencia débil: cuidar el capital."
+                    else -> "MANTENER" to "Sostener solo empresas con márgenes sólidos y no sobrepagar calidad."
+                }
+                "buffett", "munger", "graham" -> when {
                     isFi && fixedIncome?.signal == FixedIncomeSignal.OPORTUNIDAD -> "COMPRAR" to "Buen margen en tasa real o bajo par."
                     technical.rsi14 <= 40.0 && technical.lastClose >= technical.sma200 * 0.90 -> "COMPRAR" to "Margen de seguridad cerca de soporte con tendencia sana."
                     technical.rsi14 >= 72.0 -> "VENDER" to "Precio exigido en zona de sobrecompra."
                     else -> "MANTENER" to "Esperar mejor margen de seguridad para sumar."
                 }
-                "lynch", "fisher", "livermore" -> when {
+                "lynch", "livermore" -> when {
                     technical.trendLabel == "Alcista" && technical.rsi14 in 42.0..66.0 -> "COMPRAR" to "Tendencia alcista confirmada sin sobrecompra."
                     technical.trendLabel == "Bajista" -> "VENDER" to "Tendencia bajista: esperar reversión confirmada."
                     else -> "MANTENER" to "Tendencia lateral: aguardar quiebre de techo."

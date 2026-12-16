@@ -12,6 +12,7 @@ import com.cachobursatil.android.data.remote.NewsApiClient
 import com.cachobursatil.android.data.remote.OhlcSeries
 import com.cachobursatil.android.data.remote.YahooFinanceClient
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 
 data class AnalysisStageProgress(
@@ -30,7 +31,9 @@ data class FullAnalysisResult(
     val macroSnapshot: MacroSnapshot? = null,
     val committee: CommitteeConsensus,
     val verdict: AiVerdict,
-    val relevantNews: List<NewsItemEntity>
+    val relevantNews: List<NewsItemEntity>,
+    val verdictPending: Boolean = false,
+    val situationBrief: SituationBrief? = null
 )
 
 class AnalysisOrchestrator(
@@ -73,13 +76,12 @@ class AnalysisOrchestrator(
                     "BONO" -> listOf(MarketCategory.BONOS, MarketCategory.LETRAS)
                     else -> listOf(MarketCategory.CEDEARS, MarketCategory.ACCIONES, MarketCategory.BONOS, MarketCategory.LETRAS, MarketCategory.ONS)
                 }
-                var found: MarketQuote? = null
-                for (cat in cats) {
-                    val list = runCatching { marketApiClient.fetchQuotes(cat) }.getOrDefault(emptyList())
-                    found = list.firstOrNull { it.ticker.equals(cleanTicker, true) && it.price > 0.0 }
-                    if (found != null) break
-                }
-                found
+                cats.map { cat ->
+                    async {
+                        val list = runCatching { marketApiClient.fetchQuotes(cat) }.getOrDefault(emptyList())
+                        list.firstOrNull { it.ticker.equals(cleanTicker, true) && it.price > 0.0 }
+                    }
+                }.awaitAll().firstOrNull()
             }
         }
 
@@ -98,13 +100,13 @@ class AnalysisOrchestrator(
             if (isFixedIncome) null else yahooFinanceClient.fetchHistory(cleanTicker, range)
         }
         val newsDef = async {
-            runCatching { newsApiClient.fetchRecentNews(cleanTicker) }.getOrElse { emptyList() }
+            runCatching { newsApiClient.fetchRecentNews(cleanTicker, assetType) }.getOrElse { emptyList() }
         }
 
         val macro = macroDef.await()
         val series = seriesDef.await()
         val allNews = newsDef.await()
-        val topNews = newsApiClient.selectTopRelevantForRag(cleanTicker, allNews, limit = 3)
+        val topNews = newsApiClient.selectTopRelevantForRag(cleanTicker, allNews, limit = 5)
 
         onProgress(AnalysisStageProgress(2, 0.55f, "2. Calculando indicadores y comité..."))
         val livePrice = resolvedQuote?.price?.takeIf { it > 0.0 } ?: position?.ultimoPrecio ?: 0.0
@@ -136,22 +138,52 @@ class AnalysisOrchestrator(
             )
         } else null
 
+        val situationBrief = SituationBriefEngine.build(
+            ticker = cleanTicker,
+            assetType = assetType,
+            currency = technical.currency.ifBlank { currency },
+            technical = technical,
+            fixedIncome = fixedIncome,
+            macro = macro,
+            news = topNews.ifEmpty { allNews }
+        )
+
         val committee = committeeEngine.evaluateAllDeterministic(
             ticker = cleanTicker,
             assetType = assetType,
             technical = technical,
             horizonCode = horizonCode,
-            fixedIncome = fixedIncome
+            fixedIncome = fixedIncome,
+            situationBrief = situationBrief
         )
 
-        onProgress(AnalysisStageProgress(3, 0.80f, "3. Sintetizando veredicto del asistente..."))
-        val horizonLabel = PortfolioHorizonPolicy.forCode(horizonCode).label
         val fiSummary = fixedIncome?.let {
             buildString {
                 append("${it.tipoAjusteLabel} · ${it.veredictoCorto} · ${it.tirLabel} · Venc.: ${it.vencimientoLabel}")
                 if (it.simulacionResumen.isNotBlank()) append(" · ${it.simulacionResumen}")
             }
         }.orEmpty()
+
+        val initialVerdict = cloudAiClient.buildDeterministicFallback(cleanTicker, technical, fiSummary)
+        onPartialResult(
+            FullAnalysisResult(
+                ticker = cleanTicker,
+                assetType = assetType,
+                currency = technical.currency.ifBlank { currency },
+                series = series,
+                technical = technical,
+                fixedIncome = fixedIncome,
+                macroSnapshot = macro,
+                committee = committee,
+                verdict = initialVerdict,
+                relevantNews = allNews,
+                verdictPending = true,
+                situationBrief = situationBrief
+            )
+        )
+
+        onProgress(AnalysisStageProgress(3, 0.85f, "3. Elaborando consejo personalizado (hasta 60 s)..."))
+        val horizonLabel = PortfolioHorizonPolicy.forCode(horizonCode).label
 
         val verdict = cloudAiClient.analyzeAsset(
             ticker = cleanTicker,
@@ -161,7 +193,8 @@ class AnalysisOrchestrator(
             fivePremises = legendsKnowledgeBase.globalFivePremises(),
             topNewsHeadlines = topNews.map { "${it.titulo} (${it.sesgo})" },
             fixedIncomeSummary = fiSummary,
-            macroContextSummary = macro.formatForAiPrompt()
+            macroContextSummary = macro.formatForAiPrompt(),
+            situationBriefSummary = situationBrief.promptBlock
         )
 
         onProgress(AnalysisStageProgress(4, 1.0f, "4. Listo"))
@@ -175,7 +208,8 @@ class AnalysisOrchestrator(
             macroSnapshot = macro,
             committee = committee,
             verdict = verdict,
-            relevantNews = allNews
+            relevantNews = allNews,
+            situationBrief = situationBrief
         )
     }
 }

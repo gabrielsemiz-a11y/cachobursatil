@@ -73,6 +73,7 @@ import com.cachobursatil.android.data.remote.MepQuote
 import com.cachobursatil.android.data.remote.RadarOpportunity
 import com.cachobursatil.android.domain.engine.ArNumberParser
 import com.cachobursatil.android.domain.engine.Formatters
+import com.cachobursatil.android.domain.engine.TickerCatalog
 import com.cachobursatil.android.ui.components.ActionPillButton
 import com.cachobursatil.android.ui.components.ArDecimalField
 import com.cachobursatil.android.ui.components.CachoCard
@@ -226,6 +227,81 @@ fun MercadoScreen(
                     )
                 )
 
+                val suggestions = remember(state.marketSearch, state.allKnownQuotes, state.positions) {
+                    TickerCatalog.search(
+                        query = state.marketSearch,
+                        liveQuotes = state.allKnownQuotes,
+                        positions = state.positions,
+                        limit = 7
+                    )
+                }
+                if (state.marketSearch.isNotBlank() && suggestions.isNotEmpty()) {
+                    CachoCard(borderColor = CyanAccent.copy(alpha = 0.45f)) {
+                        Text(
+                            text = "Coincidencias rápidas (${suggestions.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = CyanAccent,
+                            fontWeight = FontWeight.Bold
+                        )
+                        suggestions.forEach { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onOpenAnalysis(item.ticker) }
+                                    .padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = item.ticker,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = TextPrimary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = item.assetType,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = CyanAccent
+                                        )
+                                    }
+                                    Text(
+                                        text = item.description,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = TextSecondary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Column(
+                                    horizontalAlignment = Alignment.End,
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    item.livePrice?.let { pr ->
+                                        Text(
+                                            text = Formatters.money(pr, item.currency),
+                                            style = TabularNumberStyle.copy(color = TextPrimary, fontWeight = FontWeight.SemiBold)
+                                        )
+                                    }
+                                    Text(
+                                        text = "Analizar →",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = EmeraldGain,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -272,7 +348,7 @@ fun MercadoScreen(
                         )
                         Spacer(modifier = Modifier.size(4.dp))
                         Text(
-                            text = "+ Especie",
+                            text = "Especie",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold
                         )
