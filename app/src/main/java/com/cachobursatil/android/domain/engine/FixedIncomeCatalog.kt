@@ -166,6 +166,8 @@ object FixedIncomeCatalog {
         return decodeBymaLetterOrBondTicker(clean)
     }
 
+    fun allSpecs(): List<FixedIncomeSpec> = knownSpecs.values.toList()
+
     /**
      * Si el usuario busca la especie en USD (ej. AL30D, TZXY7D), normaliza para encontrar la ficha técnica.
      */

@@ -56,16 +56,14 @@ class MarketApiClient(private val client: OkHttpClient) {
             if (rawRate <= 0.0) return 0.0
             return if (rawRate < 3.0) rawRate * 100.0 else rawRate
         }
-    }
 
-    private val arZone = ZoneId.of("America/Argentina/Buenos_Aires")
-
-    companion object {
         private const val DATA912_BASE = "https://data912.com/live"
         private const val DOLAR_API_MEP = "https://dolarapi.com/v1/dolares/bolsa"
         private const val BYMA_CAUCIONES_URL =
             "https://open.bymadata.com.ar/vanoms-be-core/rest/api/bymadata/free/cauciones"
     }
+
+    private val arZone = ZoneId.of("America/Argentina/Buenos_Aires")
 
     fun isBymaMarketOpenNow(now: ZonedDateTime = ZonedDateTime.now(arZone)): Boolean {
         if (now.dayOfWeek.value >= 6) return false

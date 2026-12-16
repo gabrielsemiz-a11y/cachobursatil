@@ -110,7 +110,7 @@ object TickerCatalog {
     fun describe(ticker: String, fallbackAssetType: String = ""): String {
         val clean = ticker.trim().uppercase()
         byTicker[clean]?.let { return it.description }
-        FixedIncomeCatalog.findSpec(clean)?.let { spec ->
+        FixedIncomeCatalog.lookup(clean)?.let { spec ->
             return "${spec.tipoAjuste} · Vto. ${spec.fechaVencimientoIso}"
         }
         return when (fallbackAssetType.uppercase()) {

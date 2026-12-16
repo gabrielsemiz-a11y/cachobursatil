@@ -53,7 +53,8 @@ class AnalysisOrchestrator(
         horizonCode: String,
         portfolioWeightPct: Double,
         inflationMonthlyPct: Double,
-        onProgress: (AnalysisStageProgress) -> Unit
+        onProgress: (AnalysisStageProgress) -> Unit,
+        onPartialResult: (FullAnalysisResult) -> Unit = {}
     ): FullAnalysisResult = coroutineScope {
         val cleanTicker = ticker.trim().uppercase()
         val catalogSpec = FixedIncomeCatalog.lookup(cleanTicker)
