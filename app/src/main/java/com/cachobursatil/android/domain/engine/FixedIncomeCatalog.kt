@@ -166,6 +166,8 @@ object FixedIncomeCatalog {
         return decodeBymaLetterOrBondTicker(clean)
     }
 
+    fun findSpec(ticker: String): FixedIncomeSpec? = lookup(ticker)
+
     fun allSpecs(): List<FixedIncomeSpec> = knownSpecs.values.toList()
 
     /**
