@@ -98,7 +98,7 @@ class NewsApiClient(private val client: OkHttpClient) {
         }
         if (xml.isBlank()) return emptyList()
 
-        val itemRegex = Regex("<item>([\s\S]*?)</item>", RegexOption.IGNORE_CASE)
+        val itemRegex = Regex("""<item>([\s\S]*?)</item>""", RegexOption.IGNORE_CASE)
         val result = mutableListOf<NewsItemEntity>()
 
         for (match in itemRegex.findAll(xml).take(12)) {
@@ -175,10 +175,10 @@ class NewsApiClient(private val client: OkHttpClient) {
     }
 
     private fun extractTag(block: String, tag: String): String {
-        val regex = Regex("<$tag(?:\s[^>]*)?>([\s\S]*?)</$tag>", RegexOption.IGNORE_CASE)
+        val regex = Regex("""<$tag(?:\s[^>]*)?>([\s\S]*?)</$tag>""", RegexOption.IGNORE_CASE)
         val raw = regex.find(block)?.groupValues?.getOrNull(1).orEmpty()
         return raw
-            .replace(Regex("<!\[CDATA\[([\s\S]*?)]]>", RegexOption.IGNORE_CASE), "$1")
+            .replace(Regex("""<!\[CDATA\[([\s\S]*?)]]>""", RegexOption.IGNORE_CASE), "$1")
             .trim()
     }
 
@@ -190,7 +190,7 @@ class NewsApiClient(private val client: OkHttpClient) {
             .replace("&lt;", "<")
             .replace("&gt;", ">")
             .replace("&nbsp;", " ")
-            .replace(Regex("\s+"), " ")
+            .replace(Regex("""\s+"""), " ")
             .trim()
 
     private fun parseRssDate(raw: String): Instant? {
